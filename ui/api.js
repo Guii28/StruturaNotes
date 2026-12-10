@@ -77,6 +77,7 @@ export const api = {
   async getSetting(key) { return call('get_setting', { key }); },
   async setSetting(key, value) { return call('set_setting', { key, value: String(value) }); },
   async dataPath() { return call('data_path'); },
+  async dataVersion() { return invoke ? invoke('data_version') : null; },
 
   // atualização automática (só no app instalado)
   async appVersion() { return invoke ? invoke('app_version') : 'dev'; },

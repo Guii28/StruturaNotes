@@ -67,6 +67,11 @@ fn set_setting(s: State<AppState>, key: String, value: String) -> R<()> {
 }
 
 #[tauri::command]
+fn data_version(s: State<AppState>) -> R<i64> {
+    s.0.lock().unwrap().data_version().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
 fn data_path(s: State<AppState>) -> String {
     s.0.lock().unwrap().path.clone()
 }
@@ -113,7 +118,7 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             list_pages, get_page, save_page, delete_page,
             list_rows, get_row, save_row, delete_row,
-            search, get_setting, set_setting, data_path,
+            search, get_setting, set_setting, data_path, data_version,
             app_version, check_update, install_update
         ])
         .run(tauri::generate_context!())

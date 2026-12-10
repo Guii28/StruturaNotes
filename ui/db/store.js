@@ -71,6 +71,8 @@ on('page:deleted', id => { if (dbs.delete(id)) notify(id); else notify(); });
 // ---------- carregamento ----------
 const loading = new Map();
 export function peekDb(id) { return dbs.get(id); }
+/** Esquece os bancos em memória (os dados mudaram fora do app). */
+export function dropCache() { dbs.clear(); }
 export function loadDb(id) {
   if (dbs.has(id)) return Promise.resolve(dbs.get(id));
   if (loading.has(id)) return loading.get(id);

@@ -546,7 +546,31 @@ async function firstRun() {
   if (id) { if (location.hash !== '#/p/' + id) { navOpts = {}; location.hash = '#/p/' + id; } else await show(id); }
   else await show(null);
   setupUpdates();
+  watchExternal();
 })();
+
+// ---------------------------------------------------------------- mudanças de fora
+// Outra ferramenta (ex.: uma IA com a skill StruturaNotes) gravou no arquivo:
+// recarrega a barra lateral e a página aberta, sem atrapalhar quem está digitando.
+function watchExternal() {
+  let last = null, pending = false;
+  const busy = () => { const a = document.activeElement; return a && view.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
+  const reload = async () => {
+    if (busy() || document.querySelector('.pop, .modal-back, .sdb-peek')) { pending = true; return; }
+    pending = false;
+    const y = view.scrollTop;
+    const m = await getDb(); if (m && m.dropCache) m.dropCache();
+    await loadPages(); renderTree();
+    if (S.cur && S.byId.has(S.cur)) { await show(S.cur); view.scrollTop = y; }
+    else if (S.cur) location.hash = '';
+  };
+  setInterval(async () => {
+    let v; try { v = await api.dataVersion(); } catch { return; }
+    if (v == null) return;
+    if (last !== null && v !== last) await reload(); else if (pending) await reload();
+    last = v;
+  }, 2000);
+}
 
 // ---------------------------------------------------------------- atualização automática
 async function setupUpdates() {

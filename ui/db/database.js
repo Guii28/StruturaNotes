@@ -264,3 +264,4 @@ export function mountDatabase(container, page, opts = {}) {
   };
 }
 export { TYPES };
+export { dropCache } from './store.js';

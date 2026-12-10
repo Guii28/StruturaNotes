@@ -240,4 +240,9 @@ impl Db {
         )?;
         Ok(())
     }
+
+    /// Muda quando OUTRO processo grava no arquivo (ex.: uma IA usando a skill).
+    pub fn data_version(&self) -> rusqlite::Result<i64> {
+        self.conn.query_row("PRAGMA data_version", [], |r| r.get(0))
+    }
 }
