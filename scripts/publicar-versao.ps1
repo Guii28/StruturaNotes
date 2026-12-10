@@ -9,7 +9,7 @@ param(
   [string]$Notas = '',
   [string]$Repo = 'Guii28/StruturaNotes'
 )
-$ErrorActionPreference = 'Stop'
+$ErrorActionPreference = 'Continue'  # git e cargo escrevem progresso no stderr
 $root = Split-Path $PSScriptRoot -Parent
 Set-Location $root
 if ($Versao -notmatch '^\d+\.\d+\.\d+$') { throw "Versão inválida: $Versao (use 1.2.3)" }
@@ -47,19 +47,22 @@ $latestFile = Join-Path $nsis 'latest.json'
 [IO.File]::WriteAllText($latestFile, ($latest | ConvertTo-Json -Depth 5), $utf8)
 
 # 4. commit da versão
-git add -A; git commit -q -m "Versão $Versao" 2>$null; git push -q origin HEAD
+git add -A; git commit -q -m "Versão $Versao"; git push -q origin HEAD; if ($LASTEXITCODE -ne 0) { throw "Falha no git push" }
 
 # 5. release no GitHub (login lido do gerenciador de credenciais do git, nunca impresso)
-$cred = "protocol=https`nhost=github.com`n`n" | git credential fill
+$tmp = [IO.Path]::GetTempFileName()
+[IO.File]::WriteAllText($tmp, "protocol=https`nhost=github.com`n`n", $utf8)
+$cred = cmd /c "git credential fill < `"$tmp`""
+Remove-Item $tmp
 $token = ($cred | Where-Object { $_ -like 'password=*' }) -replace '^password=', ''
 if (-not $token) { throw 'Login do GitHub não encontrado no git' }
 $h = @{ Authorization = "Bearer $token"; Accept = 'application/vnd.github+json'; 'User-Agent' = 'struturanotes-release' }
 $body = @{ tag_name = "v$Versao"; name = "StruturaNotes $Versao"; body = $(if ($Notas) { $Notas } else { "Versão $Versao" }) } | ConvertTo-Json
-$rel = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$Repo/releases" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json'
+$rel = Invoke-RestMethod -Method Post -Uri "https://api.github.com/repos/$Repo/releases" -Headers $h -Body ([Text.Encoding]::UTF8.GetBytes($body)) -ContentType 'application/json' -ErrorAction Stop
 $up = $rel.upload_url -replace '\{.*\}$', ''
 foreach ($f in @($exe, $sig, $latestFile)) {
   $n = Split-Path $f -Leaf
-  Invoke-RestMethod -Method Post -Uri "$up`?name=$n" -Headers $h -InFile $f -ContentType 'application/octet-stream' | Out-Null
+  Invoke-RestMethod -Method Post -Uri "$up`?name=$n" -Headers $h -InFile $f -ContentType 'application/octet-stream' -ErrorAction Stop | Out-Null
   Write-Host "  enviado: $n"
 }
 Copy-Item $exe (Join-Path $root 'dist') -Force
