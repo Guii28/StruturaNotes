@@ -47,7 +47,8 @@ $latestFile = Join-Path $nsis 'latest.json'
 [IO.File]::WriteAllText($latestFile, ($latest | ConvertTo-Json -Depth 5), $utf8)
 
 # 4. commit da versão
-git add -A; git commit -q -m "Versão $Versao"; git push -q origin HEAD; if ($LASTEXITCODE -ne 0) { throw "Falha no git push" }
+$msgFile = [IO.Path]::GetTempFileName(); [IO.File]::WriteAllText($msgFile, "Versão $Versao`n`n$Notas`n", $utf8)
+git add -A; git commit -q -F $msgFile; Remove-Item $msgFile; git push -q origin HEAD; if ($LASTEXITCODE -ne 0) { throw "Falha no git push" }
 
 # 5. release no GitHub (login lido do gerenciador de credenciais do git, nunca impresso)
 $tmp = [IO.Path]::GetTempFileName()
