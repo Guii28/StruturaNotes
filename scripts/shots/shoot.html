@@ -1,0 +1,14 @@
+<!DOCTYPE html>
+<meta charset="utf-8">
+<script type="module">
+  // shoot.html?to=obr&view=vKan&theme=dark  ->  semeia os dados e abre a tela
+  import { seed } from './seed.js';
+  import { api } from './api.js';
+  const q = new URLSearchParams(location.search);
+  const ids = await seed();
+  await api.setSetting('theme', q.get('theme') || 'light');
+  const to = ids[q.get('to') || 'ata'];
+  if (q.get('view')) { const p = await api.getPage(to); p.schema.activeView = ids[q.get('view')]; await api.savePage(p); }
+  await api.setSetting('lastPage', to);
+  location.replace('index.html#/p/' + to);
+</script>

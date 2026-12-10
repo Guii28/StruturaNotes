@@ -1,0 +1,69 @@
+/* StruturaNotes - design tokens. Estilo Apple: neutros preto/branco, laranja Strutura de destaque.
+   Fonte do sistema (Segoe UI Variable no Windows), nada baixado da internet. */
+:root {
+  --accent: #F26A38;
+  --accent-hover: #E25A28;
+  --accent-soft: rgba(242, 106, 56, .12);
+  --navy: #142B4A;
+
+  --font: "SF Pro Text", -apple-system, BlinkMacSystemFont, "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: "SF Pro Display", -apple-system, "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --mono: "SF Mono", "Cascadia Code", Consolas, monospace;
+
+  --r-sm: 6px; --r: 10px; --r-lg: 14px; --r-xl: 20px;
+  --ease: cubic-bezier(.2, .8, .2, 1);        /* entrada suave estilo iOS */
+  --spring: cubic-bezier(.34, 1.4, .64, 1);   /* leve overshoot */
+  --t-fast: 120ms; --t: 220ms; --t-slow: 380ms;
+
+  /* claro */
+  --bg: #FFFFFF;
+  --bg-sidebar: #F5F5F7;
+  --bg-elev: #FFFFFF;
+  --bg-hover: rgba(0, 0, 0, .045);
+  --bg-active: rgba(0, 0, 0, .08);
+  --bg-input: rgba(0, 0, 0, .04);
+  --text: #1D1D1F;
+  --text-2: #6E6E73;
+  --text-3: #A1A1A6;
+  --line: rgba(0, 0, 0, .08);
+  --line-strong: rgba(0, 0, 0, .14);
+  --shadow: 0 1px 2px rgba(0,0,0,.04), 0 8px 28px rgba(0,0,0,.08);
+  --shadow-pop: 0 2px 6px rgba(0,0,0,.06), 0 18px 50px rgba(0,0,0,.16);
+  --glass: rgba(255, 255, 255, .72);
+
+  /* cores de texto/realce do editor e das tags (estilo Notion, tom Apple) */
+  --c-gray: #8E8E93;  --c-gray-bg: rgba(142,142,147,.16);
+  --c-brown: #A2845E; --c-brown-bg: rgba(162,132,94,.16);
+  --c-orange: #F26A38; --c-orange-bg: rgba(242,106,56,.15);
+  --c-yellow: #C99A06; --c-yellow-bg: rgba(255,204,0,.20);
+  --c-green: #28A745; --c-green-bg: rgba(52,199,89,.16);
+  --c-blue: #007AFF;  --c-blue-bg: rgba(0,122,255,.13);
+  --c-purple: #AF52DE; --c-purple-bg: rgba(175,82,222,.14);
+  --c-pink: #FF2D55; --c-pink-bg: rgba(255,45,85,.13);
+  --c-red: #FF3B30;   --c-red-bg: rgba(255,59,48,.13);
+  color-scheme: light;
+}
+
+:root[data-theme="dark"] {
+  --bg: #1C1C1E;
+  --bg-sidebar: #161618;
+  --bg-elev: #2C2C2E;
+  --bg-hover: rgba(255, 255, 255, .06);
+  --bg-active: rgba(255, 255, 255, .11);
+  --bg-input: rgba(255, 255, 255, .06);
+  --text: #F5F5F7;
+  --text-2: #A1A1A6;
+  --text-3: #6E6E73;
+  --line: rgba(255, 255, 255, .08);
+  --line-strong: rgba(255, 255, 255, .16);
+  --shadow: 0 1px 2px rgba(0,0,0,.3), 0 8px 28px rgba(0,0,0,.35);
+  --shadow-pop: 0 2px 6px rgba(0,0,0,.4), 0 18px 50px rgba(0,0,0,.55);
+  --glass: rgba(36, 36, 38, .72);
+  --accent-soft: rgba(242, 106, 56, .18);
+  --c-blue: #0A84FF; --c-green: #30D158; --c-yellow: #FFD60A; --c-red: #FF453A; --c-purple: #BF5AF2; --c-pink: #FF375F;
+  color-scheme: dark;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation-duration: 1ms !important; transition-duration: 1ms !important; }
+}

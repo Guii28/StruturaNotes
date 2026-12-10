@@ -1,0 +1,30 @@
+﻿<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>StruturaNotes</title>
+  <link rel="icon" type="image/svg+xml" href="assets/logo.svg">
+  <script>
+    // aplica o tema antes de pintar (evita piscar); app.js refaz com o valor salvo em settings
+    (function () {
+      var t = localStorage.getItem('sn-theme') || 'system';
+      var dark = t === 'dark' || (t === 'system' && matchMedia('(prefers-color-scheme: dark)').matches);
+      document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+    })();
+  </script>
+  <link rel="stylesheet" href="tokens.css">
+  <link rel="stylesheet" href="app.css">
+  <link rel="stylesheet" href="db/db.css">
+</head>
+<body>
+  <div id="app">
+    <aside id="sidebar" aria-label="Navegação"></aside>
+    <main id="main">
+      <header id="topbar"></header>
+      <div id="view" class="view"></div>
+    </main>
+  </div>
+  <script type="module" src="app.js"></script>
+</body>
+</html>
