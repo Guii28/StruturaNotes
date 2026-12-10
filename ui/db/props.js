@@ -110,7 +110,7 @@ function inlineInput(db, row, col, anchor, done, opts) {
     if (closed) return; closed = true;
     if (save) {
       let v = inp.value;
-      if (col.type === 'number') { v = parseNumber(v); if (v == null && inp.value.trim()) { toast('Número inválido'); } }
+      if (col.type === 'number') { v = parseNumber(v); if (v == null && inp.value.trim()) { toast('Número inválido'); inp.remove(); done(); opts.onCommit && opts.onCommit(false); return; } }
       else v = v.trim() ? (col.type === 'text' ? v : v.trim()) : undefined;
       if (JSON.stringify(v ?? null) !== JSON.stringify(cur ?? null)) setProp(db, row, col.id, v ?? undefined);
     }

@@ -130,9 +130,9 @@ export function createKanban(ctx) {
       if (x < b.left + 60) root.scrollLeft -= 14; else if (x > b.right - 60) root.scrollLeft += 14;
       raf = requestAnimationFrame(tick);
     };
-    const up = async () => {
-      removeEventListener('pointermove', move); removeEventListener('pointerup', up); cancelAnimationFrame(raf);
-      if (!ghost) { if (!e.target.closest('.sdb-cprop .sdb-check')) ctx.openRow(row.id); return; }
+    const up = async ev => {
+      removeEventListener('pointermove', move); removeEventListener('pointerup', up); removeEventListener('pointercancel', up); removeEventListener('blur', up); cancelAnimationFrame(raf);
+      if (!ghost) { if (ev && ev.type === 'pointerup' && !e.target.closest('.sdb-cprop .sdb-check')) ctx.openRow(row.id); return; }
       const r = card.getBoundingClientRect();
       ghost.style.transition = 'left var(--t) var(--ease), top var(--t) var(--ease), transform var(--t) var(--ease)';
       ghost.style.left = r.left + 'px'; ghost.style.top = r.top + 'px'; ghost.style.transform = 'none';
@@ -150,9 +150,9 @@ export function createKanban(ctx) {
       if (!ctx.view().sort?.length) { const ns = between(prev?.sort, next?.sort); if (ns !== row.sort) { row.sort = ns; changed = true; } }
       if (key !== oldKey) { if (key) row.props[gcol.id] = key; else delete row.props[gcol.id]; changed = true; }
       if (changed) setTimeout(() => saveRow(db, row), 200);
-      else if (st && st.dirty) setTimeout(refresh, 200);
+      else setTimeout(refresh, 200);
     };
-    addEventListener('pointermove', move); addEventListener('pointerup', up);
+    addEventListener('pointermove', move); addEventListener('pointerup', up); addEventListener('pointercancel', up); addEventListener('blur', up);
   }
 
   return { el: root, refresh, destroy() {} };

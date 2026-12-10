@@ -14,6 +14,7 @@ import { addPropertyMenu } from './props.js';
 import { mountDashboard } from './dashboard.js';
 
 export { openRow, mountDashboard };
+export { closeRow } from './peek.js';
 
 const VIEW_TYPES = { table: ['Tabela', 'table'], kanban: ['Kanban', 'kanban'], list: ['Lista', 'list'], gallery: ['Galeria', 'dashboard'] };
 
@@ -192,7 +193,7 @@ export function mountDatabase(container, page, opts = {}) {
   }
   function openSearchInput(btn) {
     searchIn = h('input.sdb-search', { type: 'search', placeholder: 'Buscar…', value: search });
-    const run = debounce(() => { search = searchIn.value; rowsCache = null; refreshView(); btn.classList.toggle('on', !!search); }, 160);
+    const run = debounce(() => { search = searchIn.value; rowsCache = null; if (viewComp && viewComp.refresh) viewComp.refresh(); else refreshView(); btn.classList.toggle('on', !!search); }, 160);
     searchIn.addEventListener('input', run);
     searchIn.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); searchIn.value = ''; search = ''; toolEl._searchOpen = false; searchIn.remove(); refreshView(); } });
     if (inline) toolEl.append(searchIn); else btn.after(searchIn);

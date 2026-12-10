@@ -51,7 +51,7 @@ function build(found, opts) {
     if (e.key !== 'Escape' || e.defaultPrevented || popOpen()) return;
     // não fecha se houver um modal por cima
     // não fecha se houver modal ou popover do ui.js por cima (menu "/", seletor de emoji...)
-    if (document.querySelector('.ui-layer .modal-back:not(.out), .ui-layer .pop:not(.out), [aria-modal="true"]')) return;
+    if (document.querySelector('.ui-layer .modal-back:not(.out), .ui-layer .pop:not(.out), [aria-modal="true"], .ed-sg, .ed-tb.show')) return;
     if (document.querySelector('.sdb-inline-in')) return;
     e.preventDefault(); close();
   };

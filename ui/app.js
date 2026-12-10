@@ -329,10 +329,14 @@ function teardown() { if (current) { try { current.destroy(); } catch (e) { cons
 
 async function show(id, opts = {}) {
   const my = ++showSeq;
+  if (current && current.flush) { try { current.flush(); } catch (e) { console.error(e); } }
+  if (id && queues.get(id)) await queues.get(id);
+  if (my !== showSeq) return;
   let p = null;
   if (id) { try { p = await api.getPage(id); } catch (e) { console.error(e); } }
   if (my !== showSeq) return;
   teardown();
+  if (dbMod && dbMod.closeRow) dbMod.closeRow();
   if (id && !p) { toast('Página não encontrada'); id = null; }
   if (!p && S.pages.length) { const f = kids(null)[0]; if (f && f.id !== id) { location.hash = '#/p/' + f.id; return; } }
   S.cur = p ? p.id : null;
@@ -344,8 +348,11 @@ async function show(id, opts = {}) {
   updateActive(); renderTopbar(p);
   view.classList.remove('in'); view.replaceChildren(); view.scrollTop = 0;
   if (!p) { view.append(emptyState()); }
-  else current = await buildPage(p, opts);
-  if (my !== showSeq) { teardown(); return; }
+  else {
+    const hd = await buildPage(p, opts);
+    if (my !== showSeq) { try { hd && hd.destroy(); } catch (e) { console.error(e); } return; }
+    current = hd;
+  }
   void view.offsetWidth; view.classList.add('in');
   document.title = (p && p.title ? p.title + ' · ' : '') + 'StruturaNotes';
   if (opts.rowId) openRowIn(opts.rowId);
@@ -446,7 +453,7 @@ async function buildPage(p, opts) {
     };
     setTimeout(focusIt, 80);
   }
-  return { destroy() { dead = true; saveTitle.flush(); ed && ed.destroy(); handle && handle.destroy && handle.destroy(); view.onscroll = null; } };
+  return { flush() { saveTitle.flush(); ed && ed.flush && ed.flush(); }, destroy() { dead = true; saveTitle.flush(); ed && ed.destroy(); handle && handle.destroy && handle.destroy(); view.onscroll = null; } };
 }
 
 // ---------------------------------------------------------------- paleta de comandos / busca
@@ -611,7 +618,7 @@ function watchExternal() {
   let last = null, pending = false;
   const busy = () => { const a = document.activeElement; return a && view.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
   const reload = async () => {
-    if (busy() || document.querySelector('.pop, .modal-back, .sdb-peek')) { pending = true; return; }
+    if (busy() || document.querySelector('.ui-layer .pop:not(.out), .ui-layer .modal-back:not(.out), .ed-tb.show, .ed-sg, .sdb-pop, .sdb-peek')) { pending = true; return; }
     pending = false;
     const y = view.scrollTop;
     const m = await getDb(); if (m && m.dropCache) m.dropCache();

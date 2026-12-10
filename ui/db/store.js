@@ -60,7 +60,7 @@ on('row:saved', row => {
 on('row:deleted', id => { for (const d of dbs.values()) if (d.rows.delete(id)) notify(d.id); });
 on('page:saved', page => {
   const d = page && dbs.get(page.id);
-  if (d && !(pendingPages.get(page.id) > 0)) {
+  if (d && !(pendingPages.get(page.id) > 0) && !pageTimers.has(page.id)) {
     if (page.kind !== 'database') { dbs.delete(page.id); }
     else { d.page = page; ensureSchema(page); }
   }

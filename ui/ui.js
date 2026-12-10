@@ -125,6 +125,7 @@ function place(box, anchor, placement = 'bottom-start', gap = 6) {
 }
 
 export function popover(anchorEl, contentEl, opts = {}) {
+  if (anchorEl instanceof Element && performance.now() - (anchorEl._popClosedAt || 0) < 300) { anchorEl._popClosedAt = 0; return { el: document.createElement('div'), reposition() {}, close() {} }; }
   const { placement = 'bottom-start', onClose, className = '', modalLike = false } = opts;
   const box = el('div', { class: 'pop ' + className }, contentEl);
   box.addEventListener('mousedown', e => { if (!e.target.closest('input,textarea,select,[contenteditable="true"]')) e.preventDefault(); });
@@ -150,6 +151,7 @@ export function popover(anchorEl, contentEl, opts = {}) {
     if (box.contains(e.target)) return;
     // um popover aninhado (aberto depois deste) não deve fechar o pai
     for (const p of openPops) if (p !== api && p.el.contains(e.target)) return;
+    if (anchorEl instanceof Element && anchorEl.contains(e.target)) anchorEl._popClosedAt = performance.now();
     api.close();
   };
   const onKey = e => {
@@ -237,7 +239,7 @@ export function confirmDialog(msg, opts = {}) {
       el('div', { class: 'confirm-btns' }, el('button', { class: 'btn', on: { click: () => finish(false) } }, cancelLabel), ok));
     const m = modal(body, { width: 380, onClose: () => finish(false), className: 'modal-sm' });
     setTimeout(() => ok.focus(), 30);
-    body.addEventListener('keydown', e => { if (e.key === 'Enter') finish(true); });
+    body.addEventListener('keydown', e => { if (e.key === 'Enter' && (e.target === ok || !e.target.closest('button'))) finish(true); });
   });
 }
 
@@ -509,12 +511,12 @@ export function startDrag(down, { ghost, onMove, onEnd, onCancel, threshold = 4 
     onMove && onMove(e, moved);
   };
   const cleanup = () => {
-    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('keydown', key, true);
+    window.removeEventListener('pointermove', move); window.removeEventListener('pointerup', up); window.removeEventListener('pointercancel', up); window.removeEventListener('blur', up); window.removeEventListener('keydown', key, true);
     document.body.classList.remove('dragging'); g && g.remove();
   };
   const up = e => { if (ended) return; ended = true; cleanup(); onEnd && onEnd(e, moved); };
   const key = e => { if (e.key === 'Escape') { ended = true; cleanup(); onCancel && onCancel(); } };
-  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('keydown', key, true);
+  window.addEventListener('pointermove', move); window.addEventListener('pointerup', up); window.addEventListener('pointercancel', up); window.addEventListener('blur', up); window.addEventListener('keydown', key, true);
 }
 
 // ícone de página: emoji ou ícone padrão por tipo

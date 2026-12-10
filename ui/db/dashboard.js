@@ -254,10 +254,10 @@ export function mountDashboard(container, page) {
   const unsub = subscribe(() => { if (!destroyed) for (const c of cards.values()) c.render(); });
   const offPage = on('page:saved', p => {
     if (!p || p.id !== page.id || pending > 0) return;
-    page.title = p.title; page.icon = p.icon;
+    page.title = p.title; page.icon = p.icon; page.favorite = p.favorite; page.parent_id = p.parent_id; page.sort = p.sort;
     if (document.activeElement !== titleIn) { titleIn.value = p.title || ''; fit(); }
     paintIcon();
-    if (JSON.stringify(p.content) !== JSON.stringify(page.content)) { page.content = p.content && p.content.widgets ? p.content : { widgets: [] }; renderAll(); }
+    if (JSON.stringify(p.content) !== JSON.stringify(page.content)) { page.content = p.content && p.content.widgets ? p.content : { widgets: [] }; for (const c of cards.values()) { c.destroy(); c.el.remove(); } cards.clear(); renderAll(); }
   });
   renderAll();
 

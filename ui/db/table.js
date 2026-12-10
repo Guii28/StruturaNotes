@@ -159,7 +159,7 @@ export function createTable(ctx) {
       const a = findIndex(y0), b = findIndex(y1);
       const g = generation();
       for (let i = a; i <= b; i++) {
-        const it = items[i]; const key = it.r ? it.r.id + (it.g ? '@' + it.g.key : '') : 'g:' + it.g.key;
+        const it = items[i]; const key = it.r ? it.r.id + (it.g ? '@' + it.g.key : '') : 'g:' + it.g.key + (collapsed.has(it.g.key) ? ':c' : ':o') + ':' + it.g.rows.length;
         keep.add(key);
         let c = cache.get(key);
         if (!c || c.g !== g || c.sig !== sig || c.sel !== (it.r ? sel.has(it.r.id) : null)) {
@@ -209,7 +209,7 @@ export function createTable(ctx) {
   function groupEl(g) {
     const n = g.rows.length; const isC = collapsed.has(g.key);
     return h('div.sdb-tgroup', null,
-      h('button.sdb-tgroup-h', { type: 'button', on: { click: () => { isC ? collapsed.delete(g.key) : collapsed.add(g.key); ctx.refresh(); } } },
+      h('button.sdb-tgroup-h', { type: 'button', on: { click: () => { collapsed.has(g.key) ? collapsed.delete(g.key) : collapsed.add(g.key); ctx.refresh(); } } },
         h('span.sdb-chev' + (isC ? '' : '.open'), null, ic('chevron-right', 13)), g.none ? h('span.sdb-muted-tag', { text: g.label }) : tag(g.label, g.color), h('span.sdb-count', { text: String(n) })),
       h('button.sdb-icon-btn.sm.sdb-tgroup-add', { type: 'button', title: 'Nova linha neste grupo', on: { click: () => newRow(groupProps(g)) } }, ic('plus', 14)));
   }
