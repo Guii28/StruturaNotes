@@ -1,4 +1,4 @@
-﻿// StruturaNotes - inicialização, roteamento, sidebar, tema, busca (Ctrl+K) e página doc.
+// StruturaNotes - inicialização, roteamento, sidebar, tema, busca (Ctrl+K) e página doc.
 import { api, on, emit } from './api.js';
 import { el, icon, popover, menu, modal, toast, emojiPicker, confirmDialog, startDrag, debounce, pageIcon } from './ui.js';
 import { createEditor } from './editor.js';
@@ -38,6 +38,15 @@ function patchPage(id, fn) {   // ler -> alterar -> salvar, em fila (evita sobre
   queues.set(id, next); return next;
 }
 let saveTimer;
+// muda já na tela (barra lateral, topo) e grava em seguida: sem atraso perceptível
+function localPatch(id, fields) {
+  const cur = S.byId.get(id); if (!cur) return;
+  const np = { ...cur, ...fields };
+  const i = S.pages.findIndex(x => x.id === id); if (i >= 0) S.pages[i] = np;
+  S.byId.set(id, np);
+  renderTree();
+  if (S.cur && (S.cur === id || ancestors(S.cur).some(a => a.id === id))) renderTopbar(S.byId.get(S.cur));
+}
 function setSave(st) {
   const n = $('#saveState'); if (!n) return;
   clearTimeout(saveTimer);
@@ -95,8 +104,10 @@ function setCollapsed(v, persist = true) {
 }
 
 // ---------------------------------------------------------------- árvore
+let renaming = false, treeDirty = false;
 function renderTree() {
   const tree = $('#tree'); if (!tree) return;
+  if (renaming) { treeDirty = true; return; }   // não destruir a caixa de renomear enquanto a pessoa digita
   const roots = kids(null);
   tree.replaceChildren(...(roots.length ? roots.map(p => treeNode(p, 0)) : [el('div', { class: 'sb-empty' }, 'Nenhuma página ainda.')]));
   const favs = S.pages.filter(p => p.favorite).sort((a, b) => a.title.localeCompare(b.title));
@@ -178,6 +189,7 @@ async function movePage(id, targetId, zone) {
     if (zone === 'before') { const prev = sib[i - 1]; sort = prev ? (prev.sort + t.sort) / 2 : t.sort - 1; }
     else { const next = sib[i + 1]; sort = next ? (t.sort + next.sort) / 2 : t.sort + 1; }
   }
+  localPatch(id, { parent_id: parent, sort });
   await patchPage(id, pg => { pg.parent_id = parent; pg.sort = sort; });
 }
 
@@ -200,6 +212,7 @@ async function moveInto(id, folderId) {
   const sib = kids(folderId).filter(x => x.id !== id);
   const sort = sib.length ? sib[sib.length - 1].sort + 1 : Date.now();
   if (folderId) { S.expanded.add(folderId); persistExpanded(); }
+  localPatch(id, { parent_id: folderId, sort });
   await patchPage(id, pg => { pg.parent_id = folderId; pg.sort = sort; });
   toast(folderId ? 'Movido para “' + (S.byId.get(folderId)?.title || 'pasta') + '”' : 'Movido para a raiz');
 }
@@ -207,7 +220,8 @@ function rowMenu(p, anchor, row) {
   const isFolder = p.kind === 'folder';
   const at = anchor instanceof Element ? anchor : (row || anchor);
   menu(anchor, [
-    { label: 'Renomear', icon: 'edit', onClick: () => startRename(p, row) },
+    { label: 'Renomear', icon: 'edit', onClick: () => setTimeout(() => startRename(p, row), 0) },
+    { label: 'Trocar ícone', icon: 'smile', onClick: () => setTimeout(() => emojiPicker(at, em => setPageIcon(p.id, em)), 0) },
     { label: p.favorite ? 'Remover dos favoritos' : 'Favoritar', icon: 'star', onClick: () => toggleFav(p.id) },
     ...(isFolder ? NEW_KINDS.map(([k, l, ic]) => ({ label: 'Nova ' + (k === 'doc' ? 'página' : k === 'folder' ? 'pasta' : k === 'database' ? 'planilha' : 'dashboard') + ' aqui', icon: ic, onClick: () => createPage(k, p.id) }))
       : [{ label: 'Nova subpágina', icon: 'doc-new', onClick: () => createPage('doc', p.id) }]),
@@ -218,16 +232,45 @@ function rowMenu(p, anchor, row) {
   ], { placement: 'bottom-start' });
 }
 function startRename(p, row) {
-  const t = row.querySelector('.tr-title'); if (!t) return;
+  p = S.byId.get(p.id) || p;
+  let t = row && row.querySelector('.tr-title');
+  if (!t) {
+    // veio do menu do topo: abre os pais na barra lateral e renomeia lá
+    let ch = false; for (const a of ancestors(p.id)) if (!S.expanded.has(a.id)) { S.expanded.add(a.id); ch = true; }
+    if (ch) { persistExpanded(); renderTree(); }
+    if (S.collapsed) setCollapsed(false);
+    row = document.querySelector(`#tree .tr-row[data-id="${CSS.escape(p.id)}"]`);
+    t = row && row.querySelector('.tr-title');
+    if (!t) return;
+    row.scrollIntoView({ block: 'nearest' });
+  }
   const inp = el('input', { class: 'tr-rename', value: p.title, placeholder: 'Sem título', spellcheck: 'false' });
-  t.replaceWith(inp); inp.focus(); inp.select();
+  t.replaceWith(inp); renaming = true; inp.focus(); inp.select();
   let done = false;
-  const finish = ok => { if (done) return; done = true; const v = inp.value.trim(); if (ok && v !== p.title) patchPage(p.id, pg => { pg.title = v; }); else renderTree(); };
+  const finish = ok => {
+    if (done) return; done = true; renaming = false;
+    const v = inp.value.trim(), oldT = (S.byId.get(p.id) || p).title;
+    if (ok && v !== oldT) { localPatch(p.id, { title: v }); syncOpenTitle(p.id, v); patchPage(p.id, pg => { pg.title = v; }); }
+    else renderTree();
+    treeDirty = false;
+  };
   inp.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); finish(true); } else if (e.key === 'Escape') { e.preventDefault(); finish(false); } e.stopPropagation(); });
   inp.addEventListener('blur', () => finish(true));
   inp.addEventListener('click', e => e.stopPropagation());
 }
 const toggleFav = id => patchPage(id, pg => { pg.favorite = !pg.favorite; });
+function setPageIcon(id, em) {
+  em = em || '';
+  localPatch(id, { icon: em });
+  const host = S.cur === id && document.querySelector('.doc-icon-host'); if (host && host._paint) host._paint(em);
+  return patchPage(id, pg => { pg.icon = em; });
+}
+// título da página aberta acompanha renomeações feitas em outro lugar
+function syncOpenTitle(id, v) {
+  if (S.cur !== id) return;
+  const t = document.querySelector('.doc-title'); if (t && document.activeElement !== t && t.textContent !== v) t.textContent = v;
+  document.title = (v ? v + ' · ' : '') + 'StruturaNotes';
+}
 
 const reid = x => { if (Array.isArray(x)) x.forEach(reid); else if (x && typeof x === 'object') { if (x.id && x.type) x.id = api.uid(); Object.values(x).forEach(reid); } return x; };
 async function duplicatePage(id, parentId, top = true) {
@@ -254,8 +297,8 @@ async function deletePage(id) {
 // ---------------------------------------------------------------- criar páginas
 async function createPage(kind, parentId = null) {
   const fields = { kind, parent_id: parentId };
-  if (kind === 'database') Object.assign(fields, { title: 'Sem título', schema: { columns: [{ id: 'title', name: 'Nome', type: 'title' }], views: [{ id: api.uid(), name: 'Tabela', type: 'table' }] } });
-  else if (kind === 'dashboard') Object.assign(fields, { title: 'Sem título', content: { widgets: [] } });
+  if (kind === 'database') Object.assign(fields, { title: '', schema: { columns: [{ id: 'title', name: 'Nome', type: 'title' }], views: [{ id: api.uid(), name: 'Tabela', type: 'table' }] } });
+  else if (kind === 'dashboard') Object.assign(fields, { title: '', content: { widgets: [] } });
   else if (kind === 'folder') fields.title = 'Nova pasta';
   else fields.title = '';
   const p = await api.savePage(api.newPage(fields));
@@ -354,8 +397,8 @@ async function buildPage(p, opts) {
       ? el('button', { class: 'doc-icon', title: 'Trocar ícone', on: { click: e => pickIcon(e.currentTarget) } }, ic)
       : el('button', { class: 'doc-add-icon', on: { click: e => pickIcon(e.currentTarget) } }, icon('smile', 16), 'Adicionar ícone'));
   };
-  const pickIcon = anchor => emojiPicker(anchor, em => { paintIcon(em); patchPage(p.id, pg => { pg.icon = em; }); });
-  paintIcon(p.icon);
+  const pickIcon = anchor => emojiPicker(anchor, em => { paintIcon(em); setPageIcon(p.id, em); });
+  paintIcon(p.icon); iconHost._paint = paintIcon;
 
   const saveTitle = debounce(() => { const v = title.textContent.replace(/\n/g, ' '); patchPage(p.id, pg => { pg.title = v; }); }, 350);
   title.addEventListener('input', () => { if (title.textContent === '\n') title.textContent = ''; saveTitle(); });
@@ -391,9 +434,18 @@ async function buildPage(p, opts) {
     const m = await getDb();
     const fn = m && (p.kind === 'database' ? m.mountDatabase : m.mountDashboard);
     if (!fn) body.append(el('div', { class: 'notice' }, el('b', {}, p.kind === 'database' ? 'Banco de dados indisponível. ' : 'Dashboard indisponível. '), 'O módulo de bancos de dados ainda não foi instalado nesta versão do aplicativo.'));
-    else { try { handle = fn(body, p); } catch (e) { console.error(e); body.append(el('div', { class: 'notice' }, 'Não foi possível abrir esta página: ' + e.message)); } }
+    else { try { handle = fn(body, structuredClone(p)); /* cópia: o módulo edita o próprio objeto */ } catch (e) { console.error(e); body.append(el('div', { class: 'notice' }, 'Não foi possível abrir esta página: ' + e.message)); } }
   }
-  if (opts.focusTitle) setTimeout(() => { if (!dead) { title.focus(); } }, 80);
+  if (opts.focusTitle) {
+    // bancos e dashboards: o título é o textarea do próprio módulo, que monta depois
+    let tries = 0;
+    const focusIt = () => {
+      if (dead) return;
+      const t = (p.kind === 'database' || p.kind === 'dashboard') ? body.querySelector('textarea.sdb-title') : title;
+      if (t) t.focus(); else if (tries++ < 30) setTimeout(focusIt, 50);
+    };
+    setTimeout(focusIt, 80);
+  }
   return { destroy() { dead = true; saveTitle.flush(); ed && ed.destroy(); handle && handle.destroy && handle.destroy(); view.onscroll = null; } };
 }
 
@@ -477,7 +529,10 @@ on('page:saved', p => {
     if (S.cur && (S.cur === p.id || ancestors(S.cur).some(a => a.id === p.id))) {
       renderTopbar(S.byId.get(S.cur));
       const cp = S.byId.get(S.cur); document.title = (cp && cp.title ? cp.title + ' · ' : '') + 'StruturaNotes';
-      if (S.cur === p.id) { const ic = document.querySelector('.doc-icon-host'); if (ic && (old?.icon || '') !== (p.icon || '')) { /* ícone já atualizado localmente */ } }
+      if (S.cur === p.id) {
+        syncOpenTitle(p.id, p.title);
+        const ic = document.querySelector('.doc-icon-host'); if (ic && ic._paint && (old?.icon || '') !== (p.icon || '')) ic._paint(p.icon);
+      }
     }
   }
 });

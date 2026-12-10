@@ -220,8 +220,8 @@ export function evaluate(node, ctx) {
           if (isDate(a)) return new Date(a.getTime() - toNum(b) * 864e5);
           return toNum(a) - toNum(b);
         case '*': return toNum(a) * toNum(b);
-        case '/': { const d = toNum(b); if (d === 0) throw new FormulaError('Divisão por zero'); return toNum(a) / d; }
-        case '%': { const d = toNum(b); if (d === 0) throw new FormulaError('Divisão por zero'); return toNum(a) % d; }
+        case '/': { const d = toNum(b); if (d === 0) return null; /* divisão por zero: célula vazia */ return toNum(a) / d; }
+        case '%': { const d = toNum(b); if (d === 0) return null; /* divisão por zero: célula vazia */ return toNum(a) % d; }
         case '^': return toNum(a) ** toNum(b);
         case '==': return eq(a, b);
         case '!=': return !eq(a, b);

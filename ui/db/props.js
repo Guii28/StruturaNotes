@@ -313,7 +313,7 @@ export function columnMenu(db, col, anchor, ctx = {}) {
       if (col.expr) config.append(h('code.sdb-expr-prev', { text: col.expr }));
     }
     if (['select', 'multi_select', 'status'].includes(col.type)) config.append(optionsList(db, col));
-    if (col.type === 'relation') config.append(relationConfig(db, col, renderConfig));
+    if (col.type === 'relation') config.append(relationConfig(db, col, () => { if (document.activeElement !== name) name.value = col.name || ''; renderConfig(); }));
     if (col.type === 'rollup') config.append(rollupConfig(db, col, renderConfig));
   }
 
