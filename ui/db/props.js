@@ -62,6 +62,14 @@ export function renderValue(db, row, col, opts = {}) {
 function statusTag(o) {
   return h('span.sdb-tag.status', { style: { '--tc': `var(--c-${o.color || 'gray'})`, '--tb': `var(--c-${o.color || 'gray'}-bg)` } }, h('i.sdb-dot'), h('span.sdb-tag-t', { text: o.name }));
 }
+// cor da etiqueta de relação: puxa a opção (Seleção/Status) do item vinculado
+const colorCols = t => t.cols.filter(c => c.type === 'select' || c.type === 'status');
+function relColor(t, r, col) {
+  if (col.colorBy === 'none') return '';
+  const c = (col.colorBy && colorCols(t).find(x => x.id === col.colorBy)) || colorCols(t)[0];
+  const o = c && (c.options || []).find(x => x.id === r.props[c.id]);
+  return o ? (o.color || 'gray') : '';
+}
 function relationPills(db, row, col) {
   const ids = Array.isArray(row.props[col.id]) ? row.props[col.id] : [];
   const t = col.targetDb && peekDb(col.targetDb);
@@ -69,7 +77,8 @@ function relationPills(db, row, col) {
   if (!t) { if (col.targetDb && ids.length) loadDb(col.targetDb); return wrap; }
   for (const id of ids) {
     const r = t.rows.get(id); if (!r) continue;
-    wrap.append(h('button.sdb-rel', { type: 'button', title: 'Abrir ' + (rowTitle(r) || 'Sem título'), on: { click: e => { e.stopPropagation(); openRow(id); } } },
+    const color = relColor(t, r, col);
+    wrap.append(h('button.sdb-rel' + (color ? '.colored' : ''), { type: 'button', title: 'Abrir ' + (rowTitle(r) || 'Sem título'), style: color ? { '--tc': `var(--c-${color})`, '--tb': `var(--c-${color}-bg)` } : {}, on: { click: e => { e.stopPropagation(); openRow(id); } } },
       h('span.sdb-rel-i', { text: t.page.icon || '' }), h('span', { text: rowTitle(r) || 'Sem título' })));
   }
   return wrap;
@@ -389,6 +398,14 @@ function relationConfig(db, col, rerender) {
     if (col.twoWay && col.pairedCol && t) pairedName = (t.col(col.pairedCol) || {}).name || '';
     wrap.append(h('label.sdb-switch-row', null, h('span.sdb-switch', null, sw, h('i')), h('span', null, h('b', { text: 'Relação de mão dupla' }),
       h('small', { text: col.twoWay ? `Espelho em ${t ? t.title : '…'}: "${pairedName}"` : 'Cria uma coluna espelho no outro banco e mantém os dois lados sincronizados' }))));
+    if (t && colorCols(t).length) {
+      const cSel = h('select.sdb-select', null,
+        h('option', { value: '', text: `Automática (${colorCols(t)[0].name})` }),
+        colorCols(t).map(c => h('option', { value: c.id, text: c.name, selected: c.id === col.colorBy })),
+        h('option', { value: 'none', text: 'Sem cor', selected: col.colorBy === 'none' }));
+      cSel.addEventListener('change', () => { col.colorBy = cSel.value || undefined; savePage(db); });
+      wrap.append(h('label.sdb-field', null, h('span', { text: 'Cor das etiquetas' }), cSel));
+    }
     if (!t) loadDb(col.targetDb).then(rerender);
   }
   return wrap;
