@@ -354,3 +354,15 @@ span[data-bg] { border-radius: 4px; padding: .05em .15em; }
 .upd-txt b { font-size: 13.5px; }
 .upd-txt span { font-size: 12px; color: var(--text-2); }
 @keyframes upd-in { from { opacity: 0; transform: translateY(14px) scale(.97); } to { opacity: 1; transform: none; } }
+
+/* lixeira */
+.trash { padding: 4px; }
+.trash-note { margin: 4px 0 10px; font-size: 12px; color: var(--text-2); word-break: break-all; }
+.trash-list { display: flex; flex-direction: column; gap: 2px; max-height: 46vh; overflow: auto; }
+.trash-item { display: flex; align-items: center; gap: 10px; padding: 7px 8px; border-radius: 8px; }
+.trash-item:hover { background: var(--bg-active); }
+.trash-ic { width: 20px; display: grid; place-items: center; flex: none; }
+.trash-txt { flex: 1; min-width: 0; display: flex; flex-direction: column; }
+.trash-txt b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.trash-txt small { color: var(--text-2); font-size: 12px; }
+.trash-empty { padding: 22px; text-align: center; color: var(--text-2); }

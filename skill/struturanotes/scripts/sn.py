@@ -19,8 +19,8 @@ COLORS = ["gray", "blue", "green", "orange", "purple", "pink", "yellow", "red", 
 COL_TYPES = ("title", "text", "number", "select", "multi_select", "status", "date", "checkbox",
              "url", "relation", "rollup", "formula", "created", "updated")
 COMPUTED = ("rollup", "formula", "created", "updated")
-VIEW_TYPES = ("table", "kanban", "list", "gallery")
-WIDGET_TYPES = ("kpi", "bar", "donut", "progress", "list", "view")
+VIEW_TYPES = ("table", "kanban", "list", "gallery", "calendar")
+WIDGET_TYPES = ("kpi", "bar", "donut", "progress", "list", "view", "agenda")
 
 
 # ------------------------------------------------------------------ util
@@ -70,6 +70,14 @@ class Store:
         self.c.row_factory = sqlite3.Row
         self.c.execute("PRAGMA foreign_keys=ON")
         self.c.execute("PRAGMA busy_timeout=10000")
+
+    # --- lixeira (a mesma do app)
+    def to_trash(self, kind, id_, title, icon, info, pages, rows):
+        self.c.execute("CREATE TABLE IF NOT EXISTS trash(id TEXT PRIMARY KEY, kind TEXT NOT NULL, title TEXT NOT NULL DEFAULT '', "
+                       "icon TEXT NOT NULL DEFAULT '', info TEXT NOT NULL DEFAULT '', data TEXT NOT NULL, deleted INTEGER NOT NULL)")
+        data = {"pages": [dict(p, favorite=bool(p["favorite"])) for p in pages], "rows": [dict(r) for r in rows]}
+        self.c.execute("INSERT OR REPLACE INTO trash VALUES(?,?,?,?,?,?,?)",
+                       (id_, kind, title, icon, info, json.dumps(data, ensure_ascii=False), now_ms()))
 
     # --- páginas
     def pages(self):
@@ -588,7 +596,7 @@ def default_views(cols, kinds=None):
     views = [{"id": uid(), "name": "Tabela", "type": "table"}]
     grp = next((c for c in cols if c["type"] == "status"), None) or next((c for c in cols if c["type"] == "select"), None)
     for k in kinds or (["kanban"] if grp else []):
-        v = {"id": uid(), "name": {"kanban": "Kanban", "list": "Lista", "gallery": "Galeria", "table": "Tabela"}[k], "type": k}
+        v = {"id": uid(), "name": {"kanban": "Kanban", "list": "Lista", "gallery": "Galeria", "table": "Tabela", "calendar": "Calendário"}[k], "type": k}
         if k == "kanban":
             if not grp:
                 fail("Kanban precisa de uma coluna status ou select.")
@@ -759,10 +767,12 @@ def cmd_update_row(s, a):
 
 def cmd_delete_row(s, a):
     if not a.yes:
-        fail("Apagar não tem lixeira. Repita com --yes depois de confirmar com o usuário.")
+        fail("Isto move as linhas para a lixeira. Repita com --yes depois de confirmar com o usuário.")
     for rid in a.rows:
         row = s.row(rid)
         db = s.page(row["db_id"])
+        raw = s.c.execute("SELECT * FROM rows WHERE id=?", (rid,)).fetchone()
+        s.to_trash("row", rid, str(row["props"].get("title") or ""), db["icon"], "linha de " + db["title"], [], [raw])
         for c in db["schema"].get("columns", []):
             if c["type"] == "relation" and isinstance(row["props"].get(c["id"]), list):
                 sync_pair(s, db, row, c, row["props"][c["id"]], [])
@@ -822,7 +832,12 @@ def cmd_delete_page(s, a):
     p = s.page(a.page)
     if not a.yes:
         n = s.c.execute("WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id=t.id) SELECT COUNT(*) FROM t", (p["id"],)).fetchone()[0]
-        fail(f"Isto apaga '{p['title']}' e {n - 1} página(s) dentro, sem lixeira. Repita com --yes depois de confirmar com o usuário.")
+        fail(f"Isto move para a lixeira '{p['title']}' e {n - 1} página(s) dentro. Repita com --yes depois de confirmar com o usuário.")
+    tree = "WITH RECURSIVE t(id) AS (SELECT ? UNION SELECT p.id FROM pages p JOIN t ON p.parent_id=t.id) "
+    pages = s.c.execute(tree + "SELECT * FROM pages WHERE id IN (SELECT id FROM t)", (p["id"],)).fetchall()
+    rows = s.c.execute(tree + "SELECT * FROM rows WHERE db_id IN (SELECT id FROM t)", (p["id"],)).fetchall()
+    info = ", ".join(x for x in (f"{len(pages) - 1} página(s) dentro" if len(pages) > 1 else "", f"{len(rows)} linha(s)" if rows else "") if x)
+    s.to_trash("page", p["id"], p["title"], p["icon"], info, pages, rows)
     s.c.execute("WITH RECURSIVE t(id) AS (SELECT ? UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id=t.id) DELETE FROM pages WHERE id IN (SELECT id FROM t)", (p["id"],))
     s.commit()
     out({"ok": True, "apagada": p["title"]})
@@ -888,7 +903,7 @@ def cmd_add_view(s, a):
     db = s.page(a.db, "database")
     if a.type not in VIEW_TYPES:
         fail("Tipos de visão: " + ", ".join(VIEW_TYPES))
-    v = {"id": uid(), "name": a.name or {"table": "Tabela", "kanban": "Kanban", "list": "Lista", "gallery": "Galeria"}[a.type], "type": a.type}
+    v = {"id": uid(), "name": a.name or {"table": "Tabela", "kanban": "Kanban", "list": "Lista", "gallery": "Galeria", "calendar": "Calendário"}[a.type], "type": a.type}
     if a.group_by or a.type == "kanban":
         g = _find_col(db, a.group_by) if a.group_by else next((c for c in db["schema"]["columns"] if c["type"] in ("status", "select")), None)
         if not g:

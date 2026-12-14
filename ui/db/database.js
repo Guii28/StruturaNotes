@@ -8,6 +8,8 @@ import { viewRows, kindOf } from './query.js';
 import { createTable } from './table.js';
 import { createKanban } from './kanban.js';
 import { createCards } from './cards.js';
+import { createCalendar } from './calendar.js';
+import { templatesOf, cloneBlocks } from './tasks.js';
 import { filterPop, sortPop, groupPop, propsPop } from './toolbar.js';
 import { openRow } from './peek.js';
 import { addPropertyMenu } from './props.js';
@@ -16,7 +18,7 @@ import { mountDashboard } from './dashboard.js';
 export { openRow, mountDashboard };
 export { closeRow } from './peek.js';
 
-const VIEW_TYPES = { table: ['Tabela', 'table'], kanban: ['Kanban', 'kanban'], list: ['Lista', 'list'], gallery: ['Galeria', 'dashboard'] };
+const VIEW_TYPES = { table: ['Tabela', 'table'], kanban: ['Kanban', 'kanban'], list: ['Lista', 'list'], gallery: ['Galeria', 'dashboard'], calendar: ['Calendário', 'calendar'] };
 
 /** Propriedades iniciais de uma linha nova a partir dos filtros (para ela continuar visível). */
 export function prefillFromView(db, view) {
@@ -69,7 +71,7 @@ export function mountDatabase(container, page, opts = {}) {
         h('span.sdb-flex'),
         h('button.sdb-tb-btn', { type: 'button', title: 'Buscar', on: { click: e => toggleSearch(e.currentTarget) } }, ic('search', 15)),
         h('button.sdb-tb-btn', { type: 'button', on: { click: openFull } }, ic('arrow-up-right', 14), h('span', { text: 'Abrir' })),
-        h('button.sdb-new.sm', { type: 'button', on: { click: newRowFromBar } }, ic('plus', 14), 'Novo')));
+        h('button.sdb-new.sm', { type: 'button', on: { click: e => newMenu(e.currentTarget) } }, ic('plus', 14), 'Novo')));
       toolEl = h('div.sdb-isearch');
       header.append(toolEl);
     } else {
@@ -183,7 +185,7 @@ export function mountDatabase(container, page, opts = {}) {
     const sbtn = h('button.sdb-tb-btn' + (search ? '.on' : ''), { type: 'button', title: 'Buscar', on: { click: () => toggleSearch(sbtn) } }, ic('search', 15));
     toolEl.append(sbtn);
     if (search || toolEl._searchOpen) openSearchInput(sbtn);
-    toolEl.append(h('button.sdb-new', { type: 'button', on: { click: newRowFromBar } }, ic('plus', 14), 'Novo'));
+    toolEl.append(h('button.sdb-new', { type: 'button', on: { click: e => newMenu(e.currentTarget) } }, ic('plus', 14), 'Novo'));
   }
   function toggleSearch(btn) {
     const host = inline ? toolEl : toolEl;
@@ -197,6 +199,26 @@ export function mountDatabase(container, page, opts = {}) {
     searchIn.addEventListener('input', run);
     searchIn.addEventListener('keydown', e => { if (e.key === 'Escape') { e.stopPropagation(); searchIn.value = ''; search = ''; toolEl._searchOpen = false; searchIn.remove(); refreshView(); } });
     if (inline) toolEl.append(searchIn); else btn.after(searchIn);
+  }
+
+  // "Novo": se o banco tem modelos, pergunta qual usar
+  function newMenu(anchor) {
+    const tpls = templatesOf(db);
+    if (!tpls.length) return newRowFromBar();
+    popMenu(anchor, [
+      { label: 'Linha em branco', icon: 'doc', onClick: () => newRowFromBar() },
+      { header: 'Modelos' },
+      ...tpls.map(t => ({ label: t.name, icon: 'todo', onClick: () => fromTemplate(t) })),
+      'sep',
+      ...tpls.map(t => ({ label: `Excluir modelo "${t.name}"`, icon: 'trash', danger: true, onClick: () => { db.schema.templates = templatesOf(db).filter(x => x.id !== t.id); savePage(db); } })),
+    ], { placement: 'bottom-end' });
+  }
+  async function fromTemplate(t) {
+    const props = { ...prefillFromView(db, view()), ...(t.props || {}) };
+    const c = t.when && db.col(t.when.col);
+    if (c) props[c.id] = c.type === 'multi_select' ? [t.when.opt] : t.when.opt;
+    const r = await createRow(db, props, undefined, cloneBlocks(t.content, api.uid));
+    openRow(r.id);
   }
 
   async function newRowFromBar() {
@@ -226,7 +248,7 @@ export function mountDatabase(container, page, opts = {}) {
     clear(bodyEl);
     const v = view();
     rowsCache = null;
-    viewComp = v.type === 'kanban' ? createKanban(ctxFor()) : v.type === 'list' ? createCards(ctxFor(), 'list') : v.type === 'gallery' ? createCards(ctxFor(), 'gallery') : createTable(ctxFor());
+    viewComp = v.type === 'calendar' ? createCalendar(ctxFor()) : v.type === 'kanban' ? createKanban(ctxFor()) : v.type === 'list' ? createCards(ctxFor(), 'list') : v.type === 'gallery' ? createCards(ctxFor(), 'gallery') : createTable(ctxFor());
     viewCompKey = v.id + ':' + v.type;
     bodyEl.append(viewComp.el);
     bodyEl.classList.remove('sdb-fade'); void bodyEl.offsetWidth; bodyEl.classList.add('sdb-fade');
@@ -265,4 +287,4 @@ export function mountDatabase(container, page, opts = {}) {
   };
 }
 export { TYPES };
-export { dropCache } from './store.js';
+export { dropCache, relink } from './store.js';

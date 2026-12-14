@@ -158,7 +158,11 @@ python scripts/sn.py add-widget "Visão geral" list --db Obras --view Tabela --n
 - caixa de seleção: `checked`, `unchecked`;
 - qualquer tipo: `empty`, `not_empty`.
 
-**Widgets:** `kpi` (`--fn` count, sum, avg, min, max), `bar`/`donut` (`--group-by`; com `--column` soma, sem ela conta), `progress` (checkbox, ou status com `--done`), `list`/`view`. `--width` 1 a 4 colunas.
+**Widgets:** `kpi` (`--fn` count, sum, avg, min, max), `bar`/`donut` (`--group-by`; com `--column` soma, sem ela conta), `progress` (checkbox, ou status com `--done`), `list`/`view`, `agenda` ("Hoje": atrasados, vence em 7 dias e parados, de `--db`). `--width` 1 a 4 colunas.
+
+**Prazos:** uma coluna `date` chamada Prazo (ou Entrega/Vencimento) deixa a linha em vermelho quando passa da data e o Status não é de conclusão. A visão `calendar` mostra as linhas por data.
+
+**Modelos:** `schema.templates` = `[{"id","name","content":[blocos],"when":{"col","opt"}}]`; com `when`, o app preenche o corpo vazio quando a linha recebe aquela opção.
 
 ### Organizar
 ```
@@ -167,9 +171,9 @@ python scripts/sn.py edit "Ata 10/12" --title "Ata 10/12/2026" --icon "✅" --fa
 python scripts/sn.py edit "Ata 10/12" --markdown @pendencias.md --append
 ```
 
-## Apagar (sem lixeira)
+## Apagar (vai para a lixeira)
 
-`delete`, `delete-row` e `edit-column --delete` **recusam sem `--yes`** e dizem o que seria apagado. Mostre isso à pessoa, peça confirmação e só então repita com `--yes`. Apagar uma página apaga tudo o que está dentro e as linhas do banco. Faça `backup` antes.
+`delete`, `delete-row` e `edit-column --delete` **recusam sem `--yes`** e dizem o que seria apagado. Mostre isso à pessoa, peça confirmação e só então repita com `--yes`. Apagar uma página apaga tudo o que está dentro e as linhas do banco. `delete` e `delete-row` mandam para a **Lixeira** do app (a pessoa restaura por lá em até 30 dias); `edit-column --delete` não tem volta, então faça `backup` antes.
 
 ## Personalização avançada
 

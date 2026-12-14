@@ -95,6 +95,7 @@ function buildSidebar() {
       el('button', { class: 'sb-act', on: { click: () => createPage('folder') } }, icon('folder', 17), 'Nova pasta'),
       el('button', { class: 'sb-act', on: { click: () => createPage('database') } }, icon('table', 17), 'Novo banco de dados'),
       el('button', { class: 'sb-act', on: { click: () => createPage('dashboard') } }, icon('dashboard', 17), 'Novo dashboard'),
+      el('button', { class: 'sb-act', on: { click: openTrash } }, icon('trash', 17), 'Lixeira'),
       el('div', { class: 'sb-foot-row' }, el('span', {}, 'Tema'),
         el('button', { class: 'icon-btn', id: 'themeBtn', title: 'Tema: claro, escuro ou sistema', on: { click: e => themeMenu(e.currentTarget) } }, icon('sun', 17)))));
 }
@@ -288,10 +289,53 @@ async function deletePage(id) {
   const n = S.pages.filter(x => isDesc(x.id, id)).length;
   const extra = n ? `\nIsso também apaga ${n} subpágina${n > 1 ? 's' : ''}.` : '';
   const kindTxt = p.kind === 'database' ? ' e todas as linhas do banco' : '';
-  const ok = await confirmDialog(`Excluir “${p.title || 'Sem título'}”${kindTxt}? Esta ação não pode ser desfeita.${extra}`, { okLabel: 'Excluir', title: 'Excluir página' });
+  const ok = await confirmDialog(`Excluir “${p.title || 'Sem título'}”${kindTxt}? Vai para a lixeira e pode ser restaurada em até 30 dias.${extra}`, { okLabel: 'Excluir', title: 'Excluir página' });
   if (!ok) return;
   await api.deletePage(id);
-  toast('Página excluída');
+  toast('Página movida para a lixeira');
+}
+
+// ---------------------------------------------------------------- lixeira
+async function openTrash() {
+  const list = el('div', { class: 'trash-list' });
+  const empty = el('button', { class: 'btn', on: { click: async () => {
+    if (!(await confirmDialog('Apagar de vez tudo o que está na lixeira? Não dá para desfazer.', { okLabel: 'Esvaziar', title: 'Esvaziar lixeira' }))) return;
+    await api.purgeTrash(); paint();
+  } } }, 'Esvaziar lixeira');
+  const path = await api.dataPath();
+  const backups = api.isNative ? el('p', { class: 'trash-note' }, 'Backup automático diário em ' + path.replace(/[^\\/]+$/, 'backups')) : null;
+  const m = modal(el('div', { class: 'trash' },
+    el('div', { class: 'confirm-title' }, 'Lixeira'),
+    el('p', { class: 'trash-note' }, 'O que você exclui fica aqui por 30 dias.'),
+    list, backups,
+    el('div', { class: 'confirm-btns' }, empty, el('button', { class: 'btn btn-primary', on: { click: () => m.close() } }, 'Fechar'))), { width: 520 });
+  async function paint() {
+    const items = await api.listTrash();
+    empty.hidden = !items.length;
+    list.replaceChildren(...(items.length ? items.map(t => el('div', { class: 'trash-item' },
+      el('span', { class: 'trash-ic' }, t.icon || icon(t.kind === 'row' ? 'table' : 'doc', 17)),
+      el('span', { class: 'trash-txt' },
+        el('b', {}, t.title || 'Sem título'),
+        el('small', {}, [new Date(t.deleted).toLocaleDateString('pt-BR'), t.info].filter(Boolean).join(' · '))),
+      el('button', { class: 'btn', on: { click: () => restore(t) } }, 'Restaurar'),
+      el('button', { class: 'icon-btn', title: 'Apagar de vez', on: { click: async () => {
+        if (!(await confirmDialog(`Apagar “${t.title || 'Sem título'}” de vez? Não dá para desfazer.`, { okLabel: 'Apagar', title: 'Apagar de vez' }))) return;
+        await api.purgeTrash(t.id); paint();
+      } } }, icon('trash', 15)))) : [el('div', { class: 'trash-empty' }, 'A lixeira está vazia.')]));
+  }
+  async function restore(t) {
+    try {
+      const rows = await api.restoreTrash(t.id);
+      const db = await getDb();
+      if (db) { db.dropCache(); for (const r of rows) await db.relink(r.db_id, r.id); }
+      await loadPages(); renderTree();
+      if (S.cur && S.byId.has(S.cur)) await show(S.cur);
+      else if (S.byId.has(t.id)) navigate(t.id);
+      toast('Restaurado');
+    } catch (e) { toast(String(e.message || e)); }
+    paint();
+  }
+  paint();
 }
 
 // ---------------------------------------------------------------- criar páginas

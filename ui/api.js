@@ -17,17 +17,34 @@ const mem = {
   list_pages() { return Object.values(LS.load().pages).sort(sortFn); },
   get_page({ id }) { return LS.load().pages[id] || null; },
   save_page({ page }) { const d = LS.load(); const t = Date.now(); page.created ||= t; page.updated = t; d.pages[page.id] = page; LS.save(d); return page; },
+  list_trash() { return Object.values(LS.load().trash || {}).map(({ data, ...t }) => t).sort((a, b) => b.deleted - a.deleted); },
+  restore_trash({ id }) {
+    const d = LS.load(); const t = d.trash && d.trash[id]; if (!t) throw new Error('Item não encontrado');
+    for (const p of t.data.pages) { if (p.parent_id && !d.pages[p.parent_id] && !t.data.pages.some(x => x.id === p.parent_id)) p.parent_id = null; d.pages[p.id] ||= p; }
+    for (const r of t.data.rows) { if (!d.pages[r.db_id]) throw new Error('A planilha desta linha também foi excluída. Restaure a planilha primeiro.'); d.rows[r.id] ||= r; }
+    delete d.trash[id]; LS.save(d); return t.data.rows;
+  },
+  purge_trash({ id }) { const d = LS.load(); if (id) delete (d.trash || {})[id]; else d.trash = {}; LS.save(d); },
   delete_page({ id }) {
     const d = LS.load(); const kill = new Set([id]); let grew = true;
     while (grew) { grew = false; for (const p of Object.values(d.pages)) if (p.parent_id && kill.has(p.parent_id) && !kill.has(p.id)) { kill.add(p.id); grew = true; } }
+    const root = d.pages[id]; if (!root) return;
+    const data = { pages: [...kill].map(k => d.pages[k]), rows: Object.values(d.rows).filter(r => kill.has(r.db_id)) };
+    const info = [data.pages.length > 1 ? `${data.pages.length - 1} página(s) dentro` : '', data.rows.length ? `${data.rows.length} linha(s)` : ''].filter(Boolean).join(', ');
+    (d.trash ||= {})[id] = { id, kind: 'page', title: root.title, icon: root.icon, info, deleted: Date.now(), data };
     for (const k of kill) delete d.pages[k];
-    for (const r of Object.values(d.rows)) if (kill.has(r.db_id)) delete d.rows[r.id];
+    for (const r of data.rows) delete d.rows[r.id];
     LS.save(d);
   },
   list_rows({ dbId }) { return Object.values(LS.load().rows).filter(r => r.db_id === dbId).sort(sortFn); },
   get_row({ id }) { return LS.load().rows[id] || null; },
   save_row({ row }) { const d = LS.load(); const t = Date.now(); row.created ||= t; row.updated = t; d.rows[row.id] = row; LS.save(d); return row; },
-  delete_row({ id }) { const d = LS.load(); delete d.rows[id]; LS.save(d); },
+  delete_row({ id }) {
+    const d = LS.load(); const r = d.rows[id]; if (!r) return;
+    const p = d.pages[r.db_id] || {}; let title = ''; try { title = JSON.parse(r.props).title || ''; } catch { /* */ }
+    (d.trash ||= {})[id] = { id, kind: 'row', title, icon: p.icon || '', info: 'linha de ' + (p.title || ''), deleted: Date.now(), data: { pages: [], rows: [r] } };
+    delete d.rows[id]; LS.save(d);
+  },
   search({ q }) {
     const d = LS.load(); q = q.toLowerCase(); const out = [];
     for (const p of Object.values(d.pages)) if ((p.title + p.content).toLowerCase().includes(q)) out.push({ type: 'page', id: p.id, title: p.title, icon: p.icon, kind: p.kind });
@@ -72,6 +89,10 @@ export const api = {
   async getRow(id) { return inRow(await call('get_row', { id })); },
   async saveRow(r) { const x = inRow(await call('save_row', { row: outRow(r) })); emit('row:saved', x); return x; },
   async deleteRow(id) { await call('delete_row', { id }); emit('row:deleted', id); },
+
+  async listTrash() { return call('list_trash'); },
+  async restoreTrash(id) { return (await call('restore_trash', { id })).map(inRow); },
+  async purgeTrash(id = null) { return call('purge_trash', { id }); },
 
   async search(q) { return call('search', { q }); },
   async getSetting(key) { return call('get_setting', { key }); },

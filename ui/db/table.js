@@ -266,7 +266,7 @@ export function createTable(ctx) {
     if (ids.length) selbar.append(
       h('span', { text: ids.length === 1 ? '1 selecionada' : `${ids.length} selecionadas` }),
       h('button.sdb-btn.sm.danger', { type: 'button', on: { click: async () => {
-        if (!(await confirmDialog(`Excluir ${ids.length === 1 ? 'a linha selecionada' : ids.length + ' linhas'}? Não dá para desfazer.`))) return;
+        if (!(await confirmDialog(`Excluir ${ids.length === 1 ? 'a linha selecionada' : ids.length + ' linhas'}? Vão para a lixeira.`))) return;
         sel.clear(); await deleteRows(db, ids);
       } } }, ic('trash', 13), 'Excluir'),
       h('button.sdb-btn.sm.ghost', { type: 'button', on: { click: () => { sel.clear(); refreshSel(); } } }, 'Limpar seleção'));

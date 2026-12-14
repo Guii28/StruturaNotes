@@ -25,7 +25,7 @@ Meta: **super leve, limpo, estilo Apple** (macOS Notes / Reminders / Freeform): 
 api.uid() -> string
 api.newPage({kind,title,icon,parent_id,...}) -> objeto página (não salvo)
 api.newRow(dbId, props) -> objeto linha (não salvo)
-api.listPages() / getPage(id) / savePage(p) / deletePage(id)   // deletePage apaga subpáginas e linhas
+api.listPages() / getPage(id) / savePage(p) / deletePage(id)   // deletePage move para a lixeira (com subpáginas e linhas)
 api.listRows(dbId) / getRow(id) / saveRow(r) / deleteRow(id)
 api.search(q) -> [{type:'page',id,title,icon,kind} | {type:'row',id,db_id,props(string JSON),db_title,db_icon}]
 api.getSetting(k) / setSetting(k, v)

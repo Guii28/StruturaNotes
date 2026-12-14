@@ -42,6 +42,36 @@ pub struct Row {
     pub updated: i64,
 }
 
+/// Item da lixeira: uma página (com tudo dentro) ou uma linha.
+#[derive(Serialize, Clone, Debug)]
+pub struct Trash {
+    pub id: String,
+    /// "page" | "row"
+    pub kind: String,
+    pub title: String,
+    pub icon: String,
+    /// Contexto para a lista (planilha da linha, quantos itens dentro).
+    pub info: String,
+    pub deleted: i64,
+}
+
+#[derive(Serialize, Deserialize)]
+struct TrashData {
+    #[serde(default)]
+    pages: Vec<Page>,
+    #[serde(default)]
+    rows: Vec<Row>,
+}
+
+/// Depois desse prazo o item sai da lixeira sozinho.
+const TRASH_DAYS: i64 = 30;
+/// Quantos backups automáticos (um por dia) são guardados.
+const BACKUPS_KEPT: usize = 14;
+
+fn json_err(e: serde_json::Error) -> rusqlite::Error {
+    rusqlite::Error::ToSqlConversionFailure(Box::new(e))
+}
+
 pub struct Db {
     conn: Connection,
     pub path: String,
@@ -81,7 +111,15 @@ impl Db {
                 created INTEGER NOT NULL,
                 updated INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS rows_db ON rows(db_id);
-             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);",
+             CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS trash(
+                id TEXT PRIMARY KEY,
+                kind TEXT NOT NULL,
+                title TEXT NOT NULL DEFAULT '',
+                icon TEXT NOT NULL DEFAULT '',
+                info TEXT NOT NULL DEFAULT '',
+                data TEXT NOT NULL,
+                deleted INTEGER NOT NULL);",
         )?;
         Ok(Self { conn, path: file.to_string_lossy().into_owned() })
     }
@@ -153,13 +191,139 @@ impl Db {
         Ok(p)
     }
 
-    /// Apaga a página, as subpáginas (recursivo) e as linhas dos bancos.
+    /// Move a página, as subpáginas (recursivo) e as linhas dos bancos para a lixeira.
     pub fn delete_page(&self, id: &str) -> rusqlite::Result<()> {
-        self.conn.execute(
-            "WITH RECURSIVE t(id) AS (SELECT ?1 UNION ALL SELECT p.id FROM pages p JOIN t ON p.parent_id=t.id)
-             DELETE FROM pages WHERE id IN (SELECT id FROM t)",
-            [id],
+        const TREE: &str = "WITH RECURSIVE t(id) AS (SELECT ?1 UNION SELECT p.id FROM pages p JOIN t ON p.parent_id=t.id)";
+        let tx = self.conn.unchecked_transaction()?;
+        let pages: Vec<Page> = tx
+            .prepare(&format!("{TREE} SELECT {} FROM pages WHERE id IN (SELECT id FROM t)", Self::PAGE_COLS))?
+            .query_map([id], Self::page_from)?
+            .collect::<rusqlite::Result<_>>()?;
+        let Some(root) = pages.iter().find(|p| p.id == id).cloned() else { return Ok(()) };
+        let rows: Vec<Row> = tx
+            .prepare(&format!("{TREE} SELECT {} FROM rows WHERE db_id IN (SELECT id FROM t)", Self::ROW_COLS))?
+            .query_map([id], Self::row_from)?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut info = Vec::new();
+        if pages.len() > 1 {
+            info.push(format!("{} página(s) dentro", pages.len() - 1));
+        }
+        if !rows.is_empty() {
+            info.push(format!("{} linha(s)", rows.len()));
+        }
+        Self::put_trash(&tx, "page", &root.id, &root.title, &root.icon, &info.join(", "), &TrashData { pages, rows })?;
+        tx.execute(&format!("{TREE} DELETE FROM pages WHERE id IN (SELECT id FROM t)"), [id])?;
+        tx.commit()
+    }
+
+    fn put_trash(c: &Connection, kind: &str, id: &str, title: &str, icon: &str, info: &str, data: &TrashData) -> rusqlite::Result<()> {
+        c.execute(
+            "INSERT OR REPLACE INTO trash(id,kind,title,icon,info,data,deleted) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+            params![id, kind, title, icon, info, serde_json::to_string(data).map_err(json_err)?, now()],
         )?;
+        Ok(())
+    }
+
+    pub fn list_trash(&self) -> rusqlite::Result<Vec<Trash>> {
+        let mut st = self
+            .conn
+            .prepare("SELECT id,kind,title,icon,info,deleted FROM trash ORDER BY deleted DESC")?;
+        let v = st
+            .query_map([], |r| {
+                Ok(Trash { id: r.get(0)?, kind: r.get(1)?, title: r.get(2)?, icon: r.get(3)?, info: r.get(4)?, deleted: r.get(5)? })
+            })?
+            .collect();
+        v
+    }
+
+    /// Devolve o item ao lugar. Retorna as linhas restauradas (para refazer os vínculos).
+    pub fn restore_trash(&self, id: &str) -> Result<Vec<Row>, String> {
+        let e = |x: rusqlite::Error| x.to_string();
+        let tx = self.conn.unchecked_transaction().map_err(e)?;
+        let data: String = tx
+            .query_row("SELECT data FROM trash WHERE id=?1", [id], |r| r.get(0))
+            .map_err(e)?;
+        let data: TrashData = serde_json::from_str(&data).map_err(|x| x.to_string())?;
+        let exists = |pid: &str| -> rusqlite::Result<bool> {
+            tx.query_row("SELECT EXISTS(SELECT 1 FROM pages WHERE id=?1)", [pid], |r| r.get(0))
+        };
+        for p in &data.pages {
+            let mut parent = p.parent_id.clone();
+            if let Some(pid) = &parent {
+                // pai que não volta junto e não existe mais: a página vai para a raiz
+                if !data.pages.iter().any(|x| &x.id == pid) && !exists(pid).map_err(e)? {
+                    parent = None;
+                }
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO pages(id,parent_id,title,icon,kind,content,schema,sort,favorite,created,updated)
+                 VALUES(?1,?2,?3,?4,?5,?6,?7,?8,?9,?10,?11)",
+                params![p.id, parent, p.title, p.icon, p.kind, p.content, p.schema, p.sort, p.favorite as i64, p.created, now()],
+            )
+            .map_err(e)?;
+        }
+        for r in &data.rows {
+            if !exists(&r.db_id).map_err(e)? {
+                return Err("A planilha desta linha também foi excluída. Restaure a planilha primeiro.".into());
+            }
+            tx.execute(
+                "INSERT OR IGNORE INTO rows(id,db_id,props,content,sort,created,updated) VALUES(?1,?2,?3,?4,?5,?6,?7)",
+                params![r.id, r.db_id, r.props, r.content, r.sort, r.created, now()],
+            )
+            .map_err(e)?;
+        }
+        tx.execute("DELETE FROM trash WHERE id=?1", [id]).map_err(e)?;
+        tx.commit().map_err(e)?;
+        Ok(data.rows)
+    }
+
+    /// Apaga de vez um item da lixeira (ou todos, sem id).
+    pub fn purge_trash(&self, id: Option<&str>) -> rusqlite::Result<()> {
+        match id {
+            Some(id) => self.conn.execute("DELETE FROM trash WHERE id=?1", [id])?,
+            None => self.conn.execute("DELETE FROM trash", [])?,
+        };
+        Ok(())
+    }
+
+    pub fn expire_trash(&self) -> rusqlite::Result<()> {
+        self.conn
+            .execute("DELETE FROM trash WHERE deleted < ?1", [now() - TRASH_DAYS * 86_400_000])?;
+        Ok(())
+    }
+
+    /// Uma cópia por dia em `dir` (auto-AAAA-MM-DD.db), guardando as últimas.
+    pub fn auto_backup(&self, dir: &Path) -> Result<(), String> {
+        let day: String = self
+            .conn
+            .query_row("SELECT date('now','localtime')", [], |r| r.get(0))
+            .map_err(|e| e.to_string())?;
+        let file = dir.join(format!("auto-{day}.db"));
+        if file.exists() {
+            return Ok(());
+        }
+        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+        // grava num temporário: um backup interrompido nunca passa por backup bom
+        let tmp = dir.join("auto.tmp");
+        let _ = std::fs::remove_file(&tmp);
+        self.conn
+            .execute("VACUUM INTO ?1", [tmp.to_string_lossy().as_ref()])
+            .map_err(|e| e.to_string())?;
+        std::fs::rename(&tmp, &file).map_err(|e| e.to_string())?;
+        // só mexe nos automáticos; os manuais (struturanotes-*.db) ficam
+        let mut old: Vec<_> = std::fs::read_dir(dir)
+            .map_err(|e| e.to_string())?
+            .filter_map(|f| f.ok().map(|f| f.path()))
+            .filter(|p| {
+                p.file_name()
+                    .and_then(|n| n.to_str())
+                    .is_some_and(|n| n.starts_with("auto-") && n.ends_with(".db"))
+            })
+            .collect();
+        old.sort();
+        for p in old.iter().rev().skip(BACKUPS_KEPT) {
+            let _ = std::fs::remove_file(p);
+        }
         Ok(())
     }
 
@@ -196,9 +360,23 @@ impl Db {
         Ok(r)
     }
 
+    /// Move a linha para a lixeira.
     pub fn delete_row(&self, id: &str) -> rusqlite::Result<()> {
-        self.conn.execute("DELETE FROM rows WHERE id=?1", [id])?;
-        Ok(())
+        let Some(row) = self.get_row(id)? else { return Ok(()) };
+        let tx = self.conn.unchecked_transaction()?;
+        let (db_title, icon): (String, String) = tx.query_row(
+            "SELECT title,icon FROM pages WHERE id=?1",
+            [&row.db_id],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )?;
+        let title = serde_json::from_str::<serde_json::Value>(&row.props)
+            .ok()
+            .and_then(|v| v.get("title").and_then(|t| t.as_str()).map(str::to_owned))
+            .unwrap_or_default();
+        let info = format!("linha de {db_title}");
+        Self::put_trash(&tx, "row", id, &title, &icon, &info, &TrashData { pages: vec![], rows: vec![row] })?;
+        tx.execute("DELETE FROM rows WHERE id=?1", [id])?;
+        tx.commit()
     }
 
     /// Busca simples em títulos, conteúdo e propriedades.
@@ -244,5 +422,83 @@ impl Db {
     /// Muda quando OUTRO processo grava no arquivo (ex.: uma IA usando a skill).
     pub fn data_version(&self) -> rusqlite::Result<i64> {
         self.conn.query_row("PRAGMA data_version", [], |r| r.get(0))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn page(id: &str, parent: Option<&str>, kind: &str) -> Page {
+        Page { id: id.into(), parent_id: parent.map(Into::into), title: id.into(), icon: String::new(), kind: kind.into(),
+               content: "[]".into(), schema: "{}".into(), sort: 0.0, favorite: true, created: 0, updated: 0 }
+    }
+    fn row(id: &str, db: &str) -> Row {
+        Row { id: id.into(), db_id: db.into(), props: r#"{"title":"L"}"#.into(), content: "[]".into(), sort: 0.0, created: 0, updated: 0 }
+    }
+
+    #[test]
+    fn lixeira_e_backup() {
+        let dir = std::env::temp_dir().join(format!("sn-test-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("t.db")).unwrap();
+        db.save_page(page("pasta", None, "folder")).unwrap();
+        db.save_page(page("banco", Some("pasta"), "database")).unwrap();
+        db.save_row(row("l1", "banco")).unwrap();
+
+        // linha: sai e volta
+        db.delete_row("l1").unwrap();
+        assert!(db.get_row("l1").unwrap().is_none());
+        assert_eq!(db.list_trash().unwrap()[0].title, "L");
+        assert_eq!(db.restore_trash("l1").unwrap().len(), 1);
+        assert!(db.get_row("l1").unwrap().is_some());
+
+        // linha cuja planilha também foi excluída: avisa e não perde
+        db.delete_row("l1").unwrap();
+        db.delete_page("pasta").unwrap();
+        assert!(db.list_pages().unwrap().is_empty());
+        assert!(db.restore_trash("l1").is_err());
+        assert_eq!(db.list_trash().unwrap().len(), 2);
+        db.restore_trash("pasta").unwrap();
+        db.restore_trash("l1").unwrap();
+        assert_eq!(db.list_pages().unwrap().len(), 2);
+        assert!(db.get_page("banco").unwrap().unwrap().favorite);
+        assert!(db.list_trash().unwrap().is_empty());
+
+        // subpágina restaurada sem o pai vai para a raiz
+        db.delete_page("banco").unwrap();
+        db.delete_page("pasta").unwrap();
+        db.restore_trash("banco").unwrap();
+        assert_eq!(db.get_page("banco").unwrap().unwrap().parent_id, None);
+        assert_eq!(db.list_rows("banco").unwrap().len(), 1);
+
+        // backup: um por dia, apaga só os automáticos antigos
+        let b = dir.join("backups");
+        std::fs::create_dir_all(&b).unwrap();
+        for i in 1..=20 { std::fs::write(b.join(format!("auto-2000-01-{i:02}.db")), "x").unwrap(); }
+        std::fs::write(b.join("struturanotes-manual.db"), "x").unwrap();
+        db.auto_backup(&b).unwrap();
+        db.auto_backup(&b).unwrap();
+        let names: Vec<String> = std::fs::read_dir(&b).unwrap().map(|f| f.unwrap().file_name().into_string().unwrap()).collect();
+        assert_eq!(names.iter().filter(|n| n.starts_with("auto-")).count(), BACKUPS_KEPT);
+        assert!(names.contains(&"struturanotes-manual.db".to_string()));
+        let newest = names.iter().filter(|n| n.starts_with("auto-")).max().unwrap();
+        assert_eq!(Db::open(&b.join(newest)).unwrap().list_rows("banco").unwrap().len(), 1);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// Lê uma lixeira gravada pela skill (sn.py), quando o teste recebe o arquivo.
+    #[test]
+    fn restaura_lixeira_da_skill() {
+        let Ok(file) = std::env::var("SN_TEST_DB") else { return };
+        let db = Db::open(Path::new(&file)).unwrap();
+        let items = db.list_trash().unwrap();
+        assert!(!items.is_empty());
+        // planilhas/páginas antes das linhas
+        for t in items.iter().filter(|t| t.kind == "page").chain(items.iter().filter(|t| t.kind == "row")) {
+            db.restore_trash(&t.id).unwrap();
+        }
+        assert!(db.list_trash().unwrap().is_empty());
     }
 }

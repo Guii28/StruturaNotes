@@ -6,6 +6,7 @@ import {
   fval, computeCell, setProp, savePage, savePageSoon, addOption, optOf, rowTitle, loadDb, peekDb, createRow, listDatabases,
   changeType, deleteColumn, duplicateColumn, pairRelation, unpairRelation, newColumn, addColumn, ROLLUP_FNS, previewFormula,
 } from './store.js';
+import { isLate } from './tasks.js';
 import { FUNC_DOCS, toStr } from './formula.js';
 import { openRow } from './peek.js';
 
@@ -44,7 +45,7 @@ export function renderValue(db, row, col, opts = {}) {
     case 'number': return h('span.sdb-v-num', { text: formatNumber(typeof v === 'number' ? v : parseNumber(v), col.format) });
     case 'select': case 'status': { const o = optOf(col, v); return o ? (col.type === 'status' ? statusTag(o) : tag(o.name, o.color)) : h('span'); }
     case 'multi_select': return h('span.sdb-tags', null, (Array.isArray(v) ? v : []).map(id => optOf(col, id)).filter(Boolean).map(o => tag(o.name, o.color)));
-    case 'date': return h('span.sdb-v-date', { text: v ? formatDate(v) : '' });
+    case 'date': return h('span.sdb-v-date' + (isLate(db, row, col) ? '.late' : ''), { text: v ? formatDate(v) : '', title: isLate(db, row, col) ? 'Atrasado' : null });
     case 'checkbox': return checkbox(!!v, opts.readonly ? null : on => setProp(db, row, col.id, on || undefined));
     case 'created': case 'updated': { const t = col.type === 'created' ? row.created : row.updated; return h('span.sdb-v-date', { text: t ? formatDate(new Date(t), true) : '' }); }
     case 'relation': return relationPills(db, row, col);

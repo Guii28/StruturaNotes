@@ -1,7 +1,8 @@
 // Camada de dados dos bancos: cache compartilhado entre todas as visões montadas,
 // cálculo de fórmulas/rollups (com detecção de ciclo), relações de mão dupla e
 // operações de esquema. Escuta os eventos de api.js para ficar sincronizado.
-import { api, on } from '../api.js';
+import { api, on, emit } from '../api.js';
+import { autoTemplate, cloneBlocks, emptyBody } from './tasks.js';
 import { compile, evaluate, CycleError, FormulaError, toNum, toStr } from './formula.js';
 import { parseISO, parseNumber, randColor, norm, isoDate } from './util.js';
 
@@ -137,8 +138,10 @@ export function savePageSoon(db, ms = 350) {
   pageTimers.set(db.id, setTimeout(() => savePage(db), ms));
 }
 
-export async function createRow(db, props = {}, sort) {
+export async function createRow(db, props = {}, sort, content) {
   const row = api.newRow(db.id, { ...props });
+  const tpl = autoTemplate(db, row);
+  if (content) row.content = content; else if (tpl) row.content = cloneBlocks(tpl.content, api.uid);
   if (sort != null) row.sort = sort;
   else { const l = db.list(); row.sort = Math.max(Date.now(), l.length ? l[l.length - 1].sort + 1 : 0); }
   await saveRow(db, row);
@@ -160,8 +163,19 @@ export async function setProp(db, row, colId, value) {
   const old = row.props[colId];
   if (value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length)) delete row.props[colId];
   else row.props[colId] = value;
+  // modelo automático: só entra em linha ainda sem texto
+  const tpl = autoTemplate(db, row);
+  const filled = !!tpl && tpl.when.col === colId && emptyBody(row.content);
+  if (filled) row.content = cloneBlocks(tpl.content, api.uid);
   await saveRow(db, row);
+  if (filled) emit('row:template', row.id);
   if (col && col.type === 'relation') await syncPair(db, row, col, Array.isArray(old) ? old : [], Array.isArray(value) ? value : []);
+}
+
+/** Refaz o lado espelho das relações de uma linha que voltou da lixeira. */
+export async function relink(dbId, rowId) {
+  const db = await loadDb(dbId); const row = db && db.rows.get(rowId); if (!row) return;
+  for (const c of db.cols) if (c.type === 'relation' && Array.isArray(row.props[c.id])) await syncPair(db, row, c, [], row.props[c.id]);
 }
 
 async function syncPair(db, row, col, oldIds, newIds) {

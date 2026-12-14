@@ -3,7 +3,7 @@
 
 mod db;
 
-use db::{Db, Page, Row};
+use db::{Db, Page, Row, Trash};
 use std::sync::Mutex;
 use tauri::{Manager, State};
 
@@ -49,6 +49,21 @@ fn save_row(s: State<AppState>, row: Row) -> R<Row> {
 #[tauri::command]
 fn delete_row(s: State<AppState>, id: String) -> R<()> {
     s.0.lock().unwrap().delete_row(&id).map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn list_trash(s: State<AppState>) -> R<Vec<Trash>> {
+    s.0.lock().unwrap().list_trash().map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+fn restore_trash(s: State<AppState>, id: String) -> R<Vec<Row>> {
+    s.0.lock().unwrap().restore_trash(&id)
+}
+
+#[tauri::command]
+fn purge_trash(s: State<AppState>, id: Option<String>) -> R<()> {
+    s.0.lock().unwrap().purge_trash(id.as_deref()).map_err(|e| e.to_string())
 }
 
 #[tauri::command]
@@ -113,11 +128,31 @@ fn main() {
             let file = dir.join("struturanotes.db");
             let db = Db::open(&file).map_err(|e| e.to_string())?;
             app.manage(AppState(Mutex::new(db)));
+            // backup diário (ao abrir e enquanto o app fica aberto) e limpeza da lixeira
+            let handle = app.handle().clone();
+            let backups = dir.join("backups");
+            std::thread::spawn(move || loop {
+                {
+                    let state = handle.state::<AppState>();
+                    let db = state.0.lock().unwrap();
+                    match db.auto_backup(&backups) {
+                        // só limpa a lixeira depois que o dia tem cópia de segurança
+                        Ok(()) => {
+                            if let Err(e) = db.expire_trash() {
+                                eprintln!("lixeira: {e}");
+                            }
+                        }
+                        Err(e) => eprintln!("backup: {e}"),
+                    }
+                }
+                std::thread::sleep(std::time::Duration::from_secs(3600));
+            });
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
             list_pages, get_page, save_page, delete_page,
             list_rows, get_row, save_row, delete_row,
+            list_trash, restore_trash, purge_trash,
             search, get_setting, set_setting, data_path, data_version,
             app_version, check_update, install_update
         ])

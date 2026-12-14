@@ -1,11 +1,12 @@
 // Dashboard: grade de widgets (KPI, barras, rosca, progresso, lista, visão embutida).
 import { api, on, emit } from '../api.js';
 import { emojiPicker, confirmDialog } from '../ui.js';
-import { h, ic, clear, pop, popMenu, debounce, formatNumber, COLORS } from './util.js';
+import { h, ic, clear, pop, popMenu, debounce, formatNumber, COLORS, shortDate } from './util.js';
 import { loadDeep, peekDb, subscribe, listDatabases, rowTitle } from './store.js';
 import { viewRows, groupRows, aggregate, groupable } from './query.js';
 import { filterEditor } from './toolbar.js';
 import { openRow } from './peek.js';
+import { deadlineCol, isDone, isLate, isoDay, plusDays, dayOf } from './tasks.js';
 import { mountDatabase } from './database.js';
 import { flip } from './kanban.js';
 import { renderValue } from './props.js';
@@ -17,6 +18,7 @@ const WTYPES = {
   progress: { label: 'Progresso', icon: 'check', w: 1 },
   list: { label: 'Lista', icon: 'list', w: 2 },
   view: { label: 'Visão embutida', icon: 'table', w: 4 },
+  agenda: { label: 'Hoje: prazos e parados', icon: 'calendar', w: 4 },
 };
 const AGG = { count: 'Contagem de linhas', sum: 'Soma', avg: 'Média', min: 'Mínimo', max: 'Máximo', filled: 'Preenchidos', empty: 'Vazios', percent_checked: '% marcados' };
 const NS = 'http://www.w3.org/2000/svg';
@@ -130,7 +132,8 @@ export function mountDashboard(container, page) {
         const sig = JSON.stringify(data) + body.clientWidth + w.type;
         if (sig === lastSig) return; lastSig = sig;
         (w.type === 'bar' ? drawBars : drawDonut)(body, data, true);
-      } else if (w.type === 'progress') drawProgress(body, db, rows, cfg, anim);
+      } else if (w.type === 'agenda') drawAgenda(body, db, cfg);
+      else if (w.type === 'progress') drawProgress(body, db, rows, cfg, anim);
       else if (w.type === 'list') drawList(body, db, cfg);
     }
     return { el, render, destroy() { ro.disconnect(); inlineHandle && inlineHandle.destroy(); } };
@@ -142,6 +145,7 @@ export function mountDashboard(container, page) {
     if (w.type === 'kpi') { const col = db && db.col(c.col); return c.label || (c.fn && c.fn !== 'count' && col ? `${AGG[c.fn]} de ${col.name}` : `Total de ${name || 'linhas'}`); }
     if (w.type === 'bar' || w.type === 'donut') { const g = db && db.col(c.groupBy); return g ? `${name} por ${g.name}` : WTYPES[w.type].label; }
     if (w.type === 'progress') return name ? `Progresso de ${name}` : 'Progresso';
+    if (w.type === 'agenda') return 'Hoje';
     return name || WTYPES[w.type].label;
   }
 
@@ -364,5 +368,30 @@ function drawList(body, db, cfg) {
     extra ? h('span.sdb-wli-x', null, renderValue(db, r, extra, { readonly: true })) : null)));
   if (!rows.length) list.append(h('div.sdb-wempty', { text: 'Nenhuma linha' }));
   body.append(list, h('button.sdb-link-btn.sdb-wopen', { type: 'button', on: { click: () => emit('navigate', { pageId: db.id }) } }, 'Abrir ', db.title, ' ', ic('arrow-up-right', 12)));
+}
+// "Hoje": o que atrasou, o que vence em 7 dias e o que não é mexido há tempo
+function drawAgenda(body, db, cfg) {
+  clear(body);
+  const col = deadlineCol(db), today = isoDay(), end = plusDays(6), idle = Date.now() - (cfg.days || 7) * 864e5;
+  const late = [], week = [], stuck = [];
+  for (const r of db.list()) {
+    if (isDone(db, r)) continue;
+    const d = col ? dayOf(r.props[col.id]) : '';
+    if (col && isLate(db, r, col)) late.push(r);
+    else if (d && d >= today && d <= end) week.push(r);
+    else if ((r.updated || 0) < idle) stuck.push(r);
+  }
+  const byDate = (a, b) => dayOf(a.props[col?.id]).localeCompare(dayOf(b.props[col?.id]));
+  late.sort(byDate); week.sort(byDate); stuck.sort((a, b) => (a.updated || 0) - (b.updated || 0));
+  const block = (title, cls, rows, info, empty) => h('div.sdb-ag-col.' + cls, null,
+    h('div.sdb-ag-h', null, h('b', { text: title }), h('span.sdb-count', { text: String(rows.length) })),
+    rows.length ? rows.map(r => h('button.sdb-wli', { type: 'button', on: { click: () => openRow(r.id) } },
+      h('span.sdb-wli-t', { text: rowTitle(r) || 'Sem título' }), h('span.sdb-flex'), h('span.sdb-ag-x', { text: info(r) })))
+      : h('div.sdb-ag-empty', { text: empty }));
+  const short = r => shortDate(dayOf(r.props[col.id])).slice(0, 5);
+  body.append(h('div.sdb-ag', null,
+    block('Atrasados', 'late', late, short, 'Nada atrasado'),
+    block('Vence nesta semana', 'week', week, r => (dayOf(r.props[col.id]) === today ? 'hoje' : short(r)), col ? 'Nada vencendo' : 'Crie uma coluna "Prazo"'),
+    block('Parados', 'stuck', stuck, r => Math.floor((Date.now() - (r.updated || 0)) / 864e5) + ' dias', `Nada parado há ${cfg.days || 7} dias`)));
 }
 export { COLORS };

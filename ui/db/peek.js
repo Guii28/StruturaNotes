@@ -1,9 +1,10 @@
 // Peek da linha: painel que desliza da direita com propriedades e o corpo (editor).
-import { api, emit } from '../api.js';
+import { api, on, emit } from '../api.js';
 import { createEditor } from '../editor.js';
-import { confirmDialog } from '../ui.js';
+import { confirmDialog, toast } from '../ui.js';
 import { h, ic, clear, debounce, popOpen, popMenu, READONLY } from './util.js';
-import { loadDeep, peekDb, saveRow, deleteRows, subscribe } from './store.js';
+import { loadDeep, peekDb, saveRow, savePage, deleteRows, subscribe } from './store.js';
+import { templatesOf, cloneBlocks, emptyBody } from './tasks.js';
 import { renderValue, editCell, columnMenu, typeIcon, addPropertyMenu } from './props.js';
 
 let cur = null;
@@ -62,6 +63,7 @@ function build(found, opts) {
     state.saveTitle && state.saveTitle.flush();
     state.flushBody && state.flushBody(); state.flushBody = null;
     state.unsub && state.unsub(); state.unsub = null;
+    state.offTpl && state.offTpl(); state.offTpl = null;
     try { state.editor && state.editor.destroy && state.editor.destroy(); } catch (e) { console.error(e); }
     state.editor = null;
   };
@@ -110,12 +112,22 @@ function build(found, opts) {
     let pending = null;
     const saveBody = debounce(() => { if (!pending) return; row.content = pending; pending = null; saveRow(db, row); }, 250);
     state.flushBody = () => saveBody.flush();
-    try {
-      state.editor = createEditor(edBox, Array.isArray(row.content) ? row.content : [], blocks => { pending = blocks; saveBody(); }, { placeholder: 'Escreva algo, ou digite / para comandos…' });
-    } catch (e) {
-      console.error('createEditor falhou', e);
-      edBox.append(h('p.sdb-hint', { text: 'Editor indisponível.' }));
-    }
+    const mountBody = () => {
+      try {
+        state.editor = createEditor(edBox, Array.isArray(row.content) ? row.content : [], blocks => { pending = blocks; saveBody(); }, { placeholder: 'Escreva algo, ou digite / para comandos…' });
+      } catch (e) {
+        console.error('createEditor falhou', e);
+        edBox.append(h('p.sdb-hint', { text: 'Editor indisponível.' }));
+      }
+    };
+    mountBody();
+    // um modelo preencheu o corpo agora (ex.: marcou Serviço = Reels): redesenha o editor
+    state.offTpl = on('row:template', id => {
+      if (id !== row.id) return;
+      saveBody.cancel(); pending = null;
+      try { state.editor && state.editor.destroy && state.editor.destroy(); } catch (e) { console.error(e); }
+      clear(edBox); mountBody();
+    });
   };
 
   function renderBar() {
@@ -130,9 +142,16 @@ function build(found, opts) {
       h('span.sdb-flex'),
       h('button.sdb-icon-btn', { type: 'button', title: 'Mais', on: { click: e => popMenu(e.currentTarget, [
         { label: 'Abrir no banco', icon: 'table', onClick: () => { emit('navigate', { pageId: db.id, rowId: row.id }); } },
+        { label: 'Salvar como modelo', icon: 'todo', onClick: () => {
+          state.flushBody && state.flushBody();
+          if (emptyBody(row.content)) { toast('Escreva o checklist no corpo antes de salvar o modelo'); return; }
+          const name = row.props.title || 'Modelo';
+          db.schema.templates = [...templatesOf(db).filter(t => t.name !== name), { id: api.uid(), name, content: cloneBlocks(row.content, api.uid) }];
+          savePage(db); toast(`Modelo “${name}” salvo. Ele aparece no botão Novo.`);
+        } },
         { label: 'Copiar ID da linha', icon: 'link', onClick: () => navigator.clipboard && navigator.clipboard.writeText(row.id) },
         'sep',
-        { label: 'Excluir linha', icon: 'trash', danger: true, onClick: async () => { if (await confirmDialog('Excluir esta linha? Não dá para desfazer.')) { close(); deleteRows(db, [row.id]); } } },
+        { label: 'Excluir linha', icon: 'trash', danger: true, onClick: async () => { if (await confirmDialog('Excluir esta linha? Ela vai para a lixeira.')) { close(); deleteRows(db, [row.id]); } } },
       ], { placement: 'bottom-end' }) } }, ic('more', 16)),
       h('button.sdb-icon-btn', { type: 'button', title: 'Fechar (Esc)', on: { click: close } }, ic('close', 16)));
   }
