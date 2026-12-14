@@ -55,7 +55,13 @@ const mem = {
   set_setting({ key, value }) { const d = LS.load(); d.settings[key] = value; LS.save(d); },
   data_path() { return 'localStorage (modo navegador)'; },
 };
-const call = async (cmd, args = {}) => (invoke ? invoke(cmd, args) : mem[cmd](args));
+const writes = new Set();   // gravações em andamento (para esperar antes de fechar)
+const call = async (cmd, args = {}) => {
+  if (!invoke) return mem[cmd](args);
+  const p = invoke(cmd, args);
+  if (/^(save|delete|set)_/.test(cmd)) { writes.add(p); p.catch(() => {}).finally(() => writes.delete(p)); }
+  return p;
+};
 
 // ---- conversão: o Rust guarda content/schema/props como texto JSON ----
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
@@ -72,6 +78,8 @@ export function emit(evt, data) { (listeners.get(evt) || []).forEach(fn => { try
 export const api = {
   uid,
   isNative: !!invoke,
+  /** Resolve quando não há mais nada sendo gravado. */
+  async idle() { do { await Promise.allSettled([...writes]); await new Promise(r => setTimeout(r, 40)); } while (writes.size); },
 
   newPage(fields = {}) {
     return { id: uid(), parent_id: null, title: '', icon: '', kind: 'doc', content: [], schema: {}, sort: Date.now(), favorite: false, created: 0, updated: 0, ...fields };

@@ -1,4 +1,4 @@
-# Publica uma versão nova do StruturaNotes no GitHub.
+﻿# Publica uma versão nova do StruturaNotes no GitHub.
 # Os apps instalados encontram a versão sozinhos (latest.json) e se atualizam sem reinstalar.
 #
 #   powershell -ExecutionPolicy Bypass -File scripts\publicar-versao.ps1 -Versao 0.2.0 -Notas "O que mudou"

@@ -132,6 +132,7 @@ export async function savePage(db) {
   finally { inc(pendingPages, db.id, -1); }
 }
 /** Notifica já e grava com debounce (para digitação/arraste). */
+export function flushPages() { for (const id of [...pageTimers.keys()]) { const d = dbs.get(id); if (d) savePage(d); } }
 export function savePageSoon(db, ms = 350) {
   notify(db.id);
   clearTimeout(pageTimers.get(db.id));

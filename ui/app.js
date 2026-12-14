@@ -274,15 +274,33 @@ function syncOpenTitle(id, v) {
 }
 
 const reid = x => { if (Array.isArray(x)) x.forEach(reid); else if (x && typeof x === 'object') { if (x.id && x.type) x.id = api.uid(); Object.values(x).forEach(reid); } return x; };
-async function duplicatePage(id, parentId, top = true) {
-  const p = await api.getPage(id); if (!p) return;
-  const content = JSON.parse(JSON.stringify(p.content)); if (p.kind === 'doc') reid(content);
-  const copy = api.newPage({ kind: p.kind, title: top ? (p.title || 'Sem título') + ' (cópia)' : p.title, icon: p.icon, parent_id: top ? p.parent_id : parentId, content, schema: JSON.parse(JSON.stringify(p.schema || {})), favorite: false, sort: top ? p.sort + 0.0001 : p.sort });
-  const saved = await api.savePage(copy);
-  if (p.kind === 'database') for (const r of await api.listRows(p.id)) { const nr = api.newRow(saved.id, JSON.parse(JSON.stringify(r.props))); nr.content = reid(JSON.parse(JSON.stringify(r.content))); nr.sort = r.sort; await api.saveRow(nr); }
-  for (const c of kids(id)) await duplicatePage(c.id, saved.id, false);
-  if (top) { toast('Página duplicada'); navigate(saved.id); }
-  return saved;
+async function duplicatePage(id) {
+  // 1) lê a página e tudo dentro dela, e dá um id novo a cada página e linha
+  const ids = new Map(), pages = [];
+  const collect = async pid => {
+    const p = await api.getPage(pid); if (!p) return;
+    const rows = p.kind === 'database' ? await api.listRows(p.id) : [];
+    ids.set(p.id, api.uid()); rows.forEach(r => ids.set(r.id, api.uid()));
+    pages.push({ p, rows });
+    for (const c of kids(pid)) await collect(c.id);
+  };
+  await collect(id);
+  if (!pages.length) return;
+  // 2) troca toda referência interna (planilha embutida, link, relação, linha ligada) pelo id da cópia
+  const re = new RegExp([...ids.keys()].map(k => k.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|'), 'g');
+  const remap = v => JSON.parse(JSON.stringify(v ?? null).replace(re, m => ids.get(m)));
+  for (const [i, { p, rows }] of pages.entries()) {
+    const top = i === 0;
+    const content = remap(p.content), schema = remap(p.schema || {});
+    if (p.kind === 'doc') reid(content);
+    // relação de mão dupla com um banco de fora: a cópia fica de mão única (o espelho é do original)
+    for (const c of schema.columns || []) if (c.type === 'relation' && c.twoWay && !pages.some(x => ids.get(x.p.id) === c.targetDb)) { c.twoWay = false; delete c.pairedCol; }
+    await api.savePage(api.newPage({ id: ids.get(p.id), kind: p.kind, title: top ? (p.title || 'Sem título') + ' (cópia)' : p.title, icon: p.icon,
+      parent_id: top ? p.parent_id : ids.get(p.parent_id), content, schema, favorite: false, sort: top ? p.sort + 0.0001 : p.sort }));
+    for (const r of rows) { const nr = api.newRow(ids.get(p.id), remap(r.props)); nr.id = ids.get(r.id); nr.content = reid(remap(r.content)); nr.sort = r.sort; await api.saveRow(nr); }
+  }
+  toast('Página duplicada');
+  navigate(ids.get(id));
 }
 async function deletePage(id) {
   const p = S.byId.get(id); if (!p) return;
@@ -652,6 +670,7 @@ async function firstRun() {
   if (id) { if (location.hash !== '#/p/' + id) { navOpts = {}; location.hash = '#/p/' + id; } else await show(id); }
   else await show(null);
   setupUpdates();
+  guardClose();
   watchExternal();
 })();
 
@@ -678,6 +697,28 @@ function watchExternal() {
   }, 2000);
 }
 
+// ---------------------------------------------------------------- fechar sem perder nada
+// grava já tudo o que ainda está esperando o "parou de digitar"
+async function flushAll() {
+  const a = document.activeElement; if (a && a.blur) a.blur();   // confirma célula ou nome em edição
+  try { current && current.flush && current.flush(); } catch (e) { console.error(e); }
+  if (dbMod) { try { dbMod.closeRow(); dbMod.flushPages(); } catch (e) { console.error(e); } }
+  emit('app:flush');
+  await Promise.all([...queues.values()]);
+  await api.idle();
+}
+function guardClose() {
+  if (!api.isNative) return;
+  const win = window.__TAURI__.window.getCurrentWindow();
+  win.onCloseRequested(async e => {
+    e.preventDefault();
+    // nunca prende a janela: depois de 2 s fecha de qualquer jeito
+    try { await Promise.race([flushAll(), new Promise(r => setTimeout(r, 2000))]); }
+    catch (err) { console.error(err); }
+    finally { await win.destroy(); }
+  });
+}
+
 // ---------------------------------------------------------------- atualização automática
 async function setupUpdates() {
   if (!api.isNative) return;
@@ -699,7 +740,7 @@ async function checkUpdates(manual) {
     el('button', { class: 'btn', on: { click: () => banner.remove() } }, 'Depois'), go);
   go.addEventListener('click', async () => {
     go.disabled = true; go.textContent = 'Baixando…';
-    try { await api.installUpdate(); } catch (e) { go.disabled = false; go.textContent = 'Tentar de novo'; toast('Falha ao atualizar: ' + e); }
+    try { await flushAll(); await api.installUpdate(); } catch (e) { go.disabled = false; go.textContent = 'Tentar de novo'; toast('Falha ao atualizar: ' + e); }
   });
   document.body.append(banner);
 }

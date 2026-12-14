@@ -1,7 +1,7 @@
 // Módulo de bancos de dados do StruturaNotes.
 // Exporta: mountDatabase(el, page, {inline, viewId}), mountDashboard(el, page), openRow(rowId).
 import { api, emit } from '../api.js';
-import { emojiPicker } from '../ui.js';
+import { emojiPicker, confirmDialog } from '../ui.js';
 import { h, ic, clear, pop, popMenu, debounce, TYPES } from './util.js';
 import { adoptPage, loadDeep, peekDb, subscribe, savePage, savePageSoon, createRow, ensureSchema } from './store.js';
 import { viewRows, kindOf } from './query.js';
@@ -132,7 +132,12 @@ export function mountDatabase(container, page, opts = {}) {
   function renameView(v, tab) {
     const inp = h('input.sdb-in', { value: v.name });
     const p = pop(tab, h('div.sdb-tbpop', null, h('div.sdb-menu-h', { text: 'Nome da visão' }), inp), { width: 240 });
-    inp.addEventListener('input', () => { v.name = inp.value || 'Visão'; savePageSoon(db); });
+    inp.addEventListener('input', () => {
+      v.name = inp.value || 'Visão';
+      const label = tabsEl.querySelector(`.sdb-tab[data-id="${CSS.escape(v.id)}"] span:last-child`);
+      if (label) label.textContent = v.name;   // muda na aba enquanto digita
+      savePageSoon(db);
+    });
     inp.addEventListener('keydown', e => { if (e.key === 'Enter') p.close(); });
   }
   function viewMenu(v, tab) {
@@ -142,7 +147,8 @@ export function mountDatabase(container, page, opts = {}) {
       ...Object.entries(VIEW_TYPES).map(([t, [l, icn]]) => ({ label: l, icon: icn, checked: v.type === t, onClick: () => changeViewType(v, t) })),
       'sep',
       { label: 'Duplicar visão', icon: 'doc', onClick: () => addView(v.type, v) },
-      db.views.length > 1 ? { label: 'Excluir visão', icon: 'trash', danger: true, onClick: () => {
+      db.views.length > 1 ? { label: 'Excluir visão', icon: 'trash', danger: true, onClick: async () => {
+        if (!(await confirmDialog(`Excluir a visão “${v.name || 'Visão'}”? As linhas continuam no banco.`, { okLabel: 'Excluir', title: 'Excluir visão' }))) return;
         db.schema.views = db.views.filter(x => x.id !== v.id);
         if (activeId === v.id) activeId = db.views[0].id;
         db.schema.activeView = activeId; savePage(db); renderTabs(); renderTools(); mountView();
@@ -210,7 +216,10 @@ export function mountDatabase(container, page, opts = {}) {
       { header: 'Modelos' },
       ...tpls.map(t => ({ label: t.name, icon: 'todo', onClick: () => fromTemplate(t) })),
       'sep',
-      ...tpls.map(t => ({ label: `Excluir modelo "${t.name}"`, icon: 'trash', danger: true, onClick: () => { db.schema.templates = templatesOf(db).filter(x => x.id !== t.id); savePage(db); } })),
+      ...tpls.map(t => ({ label: `Excluir modelo "${t.name}"`, icon: 'trash', danger: true, onClick: async () => {
+        if (!(await confirmDialog(`Excluir o modelo “${t.name}”?`, { okLabel: 'Excluir', title: 'Excluir modelo' }))) return;
+        db.schema.templates = templatesOf(db).filter(x => x.id !== t.id); savePage(db);
+      } })),
     ], { placement: 'bottom-end' });
   }
   async function fromTemplate(t) {
@@ -287,4 +296,4 @@ export function mountDatabase(container, page, opts = {}) {
   };
 }
 export { TYPES };
-export { dropCache, relink } from './store.js';
+export { dropCache, relink, flushPages } from './store.js';

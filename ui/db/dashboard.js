@@ -265,7 +265,9 @@ export function mountDashboard(container, page) {
   });
   renderAll();
 
-  return { destroy() { destroyed = true; unsub(); offPage(); saveSoon.flush(); for (const c of cards.values()) c.destroy(); root.remove(); } };
+  const offFlush = on('app:flush', () => saveSoon.flush());
+
+  return { destroy() { destroyed = true; unsub(); offPage(); offFlush(); saveSoon.flush(); for (const c of cards.values()) c.destroy(); root.remove(); } };
 }
 
 // ---------- desenho ----------
