@@ -215,6 +215,8 @@ export function createEditor(container, blocks, onChange, opts = {}) {
       main.append(buildPageLink(b));
     } else if (type === 'database_view') {
       main.append(buildDbView(b));
+    } else if (type === 'agenda_day') {
+      main.append(buildAgendaDay(b));
     } else { main.append(el('div', { class: 'blk-unknown' }, `Bloco "${type}" não suportado`)); }
     return blk;
   }
@@ -239,6 +241,17 @@ export function createEditor(container, blocks, onChange, opts = {}) {
     return card;
   }
 
+  function buildAgendaDay(b) {
+    const wrap = el('div', { class: 'dbv agday' });
+    wrap.append(el('div', { class: 'agday-h' }, icon('calendar', 15), el('span', {}, 'Agenda do dia')));
+    const body = el('div', { class: 'dbv-body' }); wrap.append(body);
+    (async () => {
+      const m = await loadDb(); if (destroyed) return;
+      if (!m || !m.mountDayList) { body.append(el('div', { class: 'ed-note' }, EMPTY_FRIENDLY)); return; }
+      try { dbHandles.set(b.id, m.mountDayList(body, { day: b.day })); } catch (e) { console.error(e); }
+    })();
+    return wrap;
+  }
   function buildDbView(b) {
     const wrap = el('div', { class: 'dbv' });
     const body = el('div', { class: 'dbv-body' });
@@ -516,6 +529,7 @@ export function createEditor(container, blocks, onChange, opts = {}) {
     { label: 'Link para página', desc: 'Atalho para outra página', ic: 'link', kw: 'link pagina page', run: 'pagelink' },
     { label: 'Subpágina nova', desc: 'Cria uma página dentro desta', ic: 'doc-new', kw: 'subpagina nova page sub', run: 'subpage' },
     { label: 'Banco de dados inline novo', desc: 'Tabela dentro da página', ic: 'database', kw: 'banco database tabela inline novo', run: 'newdb' },
+    { label: 'Agenda do dia', desc: 'Compromissos e tarefas de hoje', ic: 'calendar', kw: 'agenda dia hoje compromissos tarefas', run: 'agendaday' },
     { label: 'Banco existente', desc: 'Mostra um banco já criado', ic: 'table', kw: 'banco database linkado existente view', run: 'existingdb' },
     { label: 'Emoji', desc: 'Inserir um emoji', ic: 'smile', kw: 'emoji', run: 'emoji' },
   ];
@@ -624,6 +638,7 @@ export function createEditor(container, blocks, onChange, opts = {}) {
         const saved = await api.savePage(p); pages.set(saved.id, saved);
         const ne = place('database_view', { dbId, viewId }); ensureNextP(ne.dataset.id); break;
       }
+      case 'agendaday': { const ne = place('agenda_day', { day: new Date().toISOString().slice(0, 10) }); ensureNextP(ne.dataset.id); break; }
       case 'existingdb': pickPage(t || blk, p => { const ne = place('database_view', { dbId: p.id, viewId: p.schema?.views?.[0]?.id }); ensureNextP(ne.dataset.id); }, () => focusBlock(blk, 'end'), p => p.kind === 'database', 'Buscar banco de dados…'); break;
       case 'emoji': {
         const saved = caretRange()?.cloneRange();

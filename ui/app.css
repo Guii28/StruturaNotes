@@ -366,3 +366,6 @@ span[data-bg] { border-radius: 4px; padding: .05em .15em; }
 .trash-txt b { font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .trash-txt small { color: var(--text-2); font-size: 12px; }
 .trash-empty { padding: 22px; text-align: center; color: var(--text-2); }
+
+.sb-act.today { margin: 4px 10px 0; color: var(--text); font-weight: 550; }
+.sb-act.today .ic { color: var(--accent); }

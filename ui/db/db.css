@@ -498,3 +498,18 @@ body.sdb-dragging, body.sdb-dragging * { cursor: grabbing !important; user-selec
 .sdb-cal-dots { display: inline-flex; gap: 4px; }
 .sdb-cal-dot { width: 14px; height: 14px; border-radius: 50%; border: 2px solid transparent; padding: 0; cursor: pointer; }
 .sdb-cal-dot.on { border-color: var(--text); }
+
+/* agenda do dia */
+.agday { border: 1px solid var(--line); border-radius: 12px; padding: 10px 12px; }
+.agday-h { display: flex; align-items: center; gap: 6px; font-size: 12px; font-weight: 600; color: var(--text-2); margin-bottom: 4px; }
+.sdb-dl { display: flex; flex-direction: column; }
+.sdb-dl-i { display: flex; align-items: center; gap: 8px; min-height: 32px; border-bottom: 1px solid var(--line); font-size: 13.5px; }
+.sdb-dl-i.done .sdb-dl-t { opacity: .5; text-decoration: line-through; }
+.sdb-dl-i.late .sdb-dl-t, .sdb-dl-i.late .sdb-cal-t { color: var(--c-red); }
+.sdb-dl-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--text-3); margin: 0 3px; flex: none; }
+.sdb-dl-t { flex: 1; min-width: 0; border: 0; background: none; color: var(--text); font: inherit; text-align: left; cursor: pointer; padding: 6px 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.sdb-dl-src { font-size: 11.5px; color: var(--text-3); flex: none; }
+.sdb-dl-empty { color: var(--text-3); font-size: 13px; padding: 8px 0; }
+.sdb-dl-in { margin-top: 8px; width: 100%; box-sizing: border-box; font: 13px var(--font); padding: 7px 10px; border: 1px solid var(--line); border-radius: 8px; background: var(--bg); color: var(--text); outline: none; }
+.sdb-dl-in:focus { border-color: var(--accent); }
+.sdb-dl .sdb-cal-chk { color: var(--text-2); }

@@ -86,6 +86,7 @@ function buildSidebar() {
       el('img', { class: 'sb-logo', src: LOGO, alt: '' }), el('div', { class: 'sb-name' }, 'StruturaNotes'),
       el('button', { class: 'icon-btn', title: 'Recolher barra lateral (Ctrl+\\)', on: { click: () => setCollapsed(true) } }, icon('sidebar', 17))),
     el('button', { class: 'sb-search', on: { click: openPalette } }, icon('search', 15), el('span', {}, 'Buscar'), el('span', { class: 'kbd' }, 'Ctrl K')),
+    el('button', { class: 'sb-act today', on: { click: openToday } }, icon('calendar', 17), 'Hoje'),
     el('div', { class: 'sb-scroll' },
       el('div', { class: 'sb-sec', id: 'secFav', hidden: true }, el('div', { class: 'sb-sec-h' }, 'Favoritos'), el('div', { id: 'favList' })),
       el('div', { class: 'sb-sec' },
@@ -378,6 +379,24 @@ async function createPage(kind, parentId = null) {
   return p;
 }
 
+// ---------------------------------------------------------------- nota diária
+const MESES_NOTA = ['Janeiro', 'Fevereiro', 'Março', 'Abril', 'Maio', 'Junho', 'Julho', 'Agosto', 'Setembro', 'Outubro', 'Novembro', 'Dezembro'];
+/** Abre a nota do dia (cria se não existir) dentro da página "Notas". */
+async function openToday() {
+  const d = new Date();
+  const title = `${d.getDate()} de ${MESES_NOTA[d.getMonth()]} de ${d.getFullYear()}`;
+  const iso = `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  const found = S.pages.find(p => p.kind === 'doc' && p.title === title);
+  if (found) { navigate(found.id); return; }
+  let notas = S.pages.find(p => p.kind === 'doc' && !p.parent_id && p.title === 'Notas');
+  if (!notas) notas = await api.savePage(api.newPage({ kind: 'doc', title: 'Notas', icon: '🗒️', parent_id: null }));
+  const B = (type, html = '', extra = {}) => ({ id: api.uid(), type, html, ...extra });
+  const content = [B('h2', 'Hoje na agenda'), { id: api.uid(), type: 'agenda_day', day: iso }, B('h2', 'Tarefas'), B('todo', '', { checked: false }), B('todo', '', { checked: false }), B('todo', '', { checked: false }), B('h2', 'Anotações'), B('p')];
+  const p = await api.savePage(api.newPage({ kind: 'doc', title, icon: '', parent_id: notas.id, content }));
+  S.expanded.add(notas.id); persistExpanded();
+  await navigate(p.id);
+}
+
 // ---------------------------------------------------------------- roteamento
 let navOpts = null;
 function navigate(pageId, opts = {}) {
@@ -538,6 +557,7 @@ function openPalette() {
     { label: 'Novo banco de dados', ic: 'table', run: () => createPage('database') },
     { label: 'Novo dashboard', ic: 'dashboard', run: () => createPage('dashboard') },
     { label: 'Nova agenda', ic: 'calendar', run: () => createPage('agenda') },
+    { label: 'Abrir a nota de hoje', ic: 'calendar', run: openToday },
     { label: 'Alternar tema claro/escuro', ic: 'moon', run: toggleTheme },
     { label: 'Mostrar ou ocultar a barra lateral', ic: 'sidebar', run: () => setCollapsed(!S.collapsed) },
   ];

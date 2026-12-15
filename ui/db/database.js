@@ -14,8 +14,9 @@ import { filterPop, sortPop, groupPop, propsPop } from './toolbar.js';
 import { openRow } from './peek.js';
 import { addPropertyMenu } from './props.js';
 import { mountDashboard } from './dashboard.js';
+import { mountDayList } from './daylist.js';
 
-export { openRow, mountDashboard };
+export { openRow, mountDashboard, mountDayList };
 export { closeRow } from './peek.js';
 
 const VIEW_TYPES = { table: ['Tabela', 'table'], kanban: ['Kanban', 'kanban'], list: ['Lista', 'list'], gallery: ['Galeria', 'dashboard'], calendar: ['Calendário', 'calendar'] };
