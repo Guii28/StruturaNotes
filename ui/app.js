@@ -2,6 +2,7 @@
 import { api, on, emit } from './api.js';
 import { el, icon, popover, menu, modal, toast, emojiPicker, confirmDialog, startDrag, debounce, pageIcon } from './ui.js';
 import { createEditor } from './editor.js';
+import { agendaSchema } from './db/tasks.js';
 
 const $ = s => document.querySelector(s);
 const sidebar = $('#sidebar'), topbar = $('#topbar'), view = $('#view'), appEl = $('#app');
@@ -95,6 +96,7 @@ function buildSidebar() {
       el('button', { class: 'sb-act', on: { click: () => createPage('folder') } }, icon('folder', 17), 'Nova pasta'),
       el('button', { class: 'sb-act', on: { click: () => createPage('database') } }, icon('table', 17), 'Novo banco de dados'),
       el('button', { class: 'sb-act', on: { click: () => createPage('dashboard') } }, icon('dashboard', 17), 'Novo dashboard'),
+      el('button', { class: 'sb-act', on: { click: () => createPage('agenda') } }, icon('calendar', 17), 'Nova agenda'),
       el('button', { class: 'sb-act', on: { click: openTrash } }, icon('trash', 17), 'Lixeira'),
       el('div', { class: 'sb-foot-row' }, el('span', {}, 'Tema'),
         el('button', { class: 'icon-btn', id: 'themeBtn', title: 'Tema: claro, escuro ou sistema', on: { click: e => themeMenu(e.currentTarget) } }, icon('sun', 17)))));
@@ -361,6 +363,7 @@ async function createPage(kind, parentId = null) {
   const fields = { kind, parent_id: parentId };
   if (kind === 'database') Object.assign(fields, { title: '', schema: { columns: [{ id: 'title', name: 'Nome', type: 'title' }], views: [{ id: api.uid(), name: 'Tabela', type: 'table' }] } });
   else if (kind === 'dashboard') Object.assign(fields, { title: '', content: { widgets: [] } });
+  else if (kind === 'agenda') Object.assign(fields, { kind: 'database', title: 'Agenda', icon: '📅', schema: agendaSchema(api.uid) });
   else if (kind === 'folder') fields.title = 'Nova pasta';
   else fields.title = '';
   const p = await api.savePage(api.newPage(fields));
@@ -534,6 +537,7 @@ function openPalette() {
     { label: 'Nova página', ic: 'doc-new', run: () => createPage('doc') },
     { label: 'Novo banco de dados', ic: 'table', run: () => createPage('database') },
     { label: 'Novo dashboard', ic: 'dashboard', run: () => createPage('dashboard') },
+    { label: 'Nova agenda', ic: 'calendar', run: () => createPage('agenda') },
     { label: 'Alternar tema claro/escuro', ic: 'moon', run: toggleTheme },
     { label: 'Mostrar ou ocultar a barra lateral', ic: 'sidebar', run: () => setCollapsed(!S.collapsed) },
   ];

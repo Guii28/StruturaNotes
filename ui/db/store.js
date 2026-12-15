@@ -2,7 +2,7 @@
 // cálculo de fórmulas/rollups (com detecção de ciclo), relações de mão dupla e
 // operações de esquema. Escuta os eventos de api.js para ficar sincronizado.
 import { api, on, emit } from '../api.js';
-import { autoTemplate, cloneBlocks, emptyBody } from './tasks.js';
+import { autoTemplate, cloneBlocks, emptyBody, parseTime } from './tasks.js';
 import { compile, evaluate, CycleError, FormulaError, toNum, toStr } from './formula.js';
 import { parseISO, parseNumber, randColor, norm, isoDate } from './util.js';
 
@@ -208,7 +208,7 @@ export function newColumn(db, type, name) {
   if (type === 'checkbox') base.width = 120;
   return base;
 }
-const DEF_NAMES = { text: 'Texto', number: 'Número', select: 'Seleção', multi_select: 'Tags', status: 'Status', date: 'Data', checkbox: 'Feito', url: 'Link', relation: 'Relação', rollup: 'Rollup', formula: 'Fórmula', created: 'Criado em', updated: 'Editado em' };
+const DEF_NAMES = { text: 'Texto', number: 'Número', select: 'Seleção', multi_select: 'Tags', status: 'Status', date: 'Data', time: 'Hora', checkbox: 'Feito', url: 'Link', relation: 'Relação', rollup: 'Rollup', formula: 'Fórmula', created: 'Criado em', updated: 'Editado em' };
 const defaultName = t => DEF_NAMES[t] || 'Propriedade';
 export function uniqueName(db, base) {
   let n = base, i = 2; while (db.cols.some(c => c.name === n)) n = `${base} ${i++}`; return n;
@@ -306,6 +306,7 @@ export async function changeType(db, colId, type) {
     if (['formula', 'rollup', 'created', 'updated'].includes(type)) nv = undefined;
     else if (!t) nv = undefined;
     else if (type === 'text' || type === 'url') nv = t;
+    else if (type === 'time') nv = parseTime(t) || undefined;
     else if (type === 'number') nv = parseNumber(t) ?? undefined;
     else if (type === 'checkbox') nv = !!t && !['falso', 'false', '0', 'não', 'nao', 'no'].includes(norm(t));
     else if (type === 'date') { const d = from === 'date' ? old : (/^\d{4}-\d{2}-\d{2}/.test(t) ? t.slice(0, 10) : null); nv = d || undefined; }
@@ -335,7 +336,7 @@ export function fval(db, row, col, stack) {
   if (!col) return null;
   const v = row.props[col.id];
   switch (col.type) {
-    case 'title': case 'text': case 'url': return v == null ? '' : String(v);
+    case 'title': case 'text': case 'url': case 'time': return v == null ? '' : String(v);
     case 'number': return typeof v === 'number' ? v : (v == null || v === '' ? null : parseNumber(v));
     case 'select': case 'status': { const o = optOf(col, v); return o ? o.name : ''; }
     case 'multi_select': return (Array.isArray(v) ? v : []).map(id => optOf(col, id)).filter(Boolean).map(o => o.name);

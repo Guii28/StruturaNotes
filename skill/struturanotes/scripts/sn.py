@@ -16,7 +16,7 @@ if hasattr(sys.stdout, "reconfigure"):
 APP_ID = "com.strutura.notes"
 KINDS = ("doc", "database", "dashboard", "folder")
 COLORS = ["gray", "blue", "green", "orange", "purple", "pink", "yellow", "red", "brown"]
-COL_TYPES = ("title", "text", "number", "select", "multi_select", "status", "date", "checkbox",
+COL_TYPES = ("title", "text", "number", "select", "multi_select", "status", "date", "time", "checkbox",
              "url", "relation", "rollup", "formula", "created", "updated")
 COMPUTED = ("rollup", "formula", "created", "updated")
 VIEW_TYPES = ("table", "kanban", "list", "gallery", "calendar")
@@ -399,6 +399,11 @@ def to_value(store, db, col, v):
         return [_option(col, x) for x in _list(v)]
     if t == "date":
         return _date(v)
+    if t == "time":
+        m = re.match(r"^\s*(\d{1,2})\s*(?:[:hH]\s*(\d{1,2}))?\s*(?:h|hs)?\s*$", str(v))
+        if not m or int(m.group(1)) > 23 or int(m.group(2) or 0) > 59:
+            fail(f"Hora inválida em '{col['name']}': {v!r} (use 15:30)")
+        return f"{int(m.group(1)):02d}:{int(m.group(2) or 0):02d}"
     if t == "checkbox":
         return v if isinstance(v, bool) else norm(v) in ("1", "true", "sim", "s", "x", "yes", "y", "ok", "feito")
     if t == "relation":

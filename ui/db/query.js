@@ -6,7 +6,7 @@ import { toNum } from './formula.js';
 export function kindOf(col) {
   if (!col) return 'text';
   switch (col.type) {
-    case 'title': case 'text': case 'url': return 'text';
+    case 'title': case 'text': case 'url': case 'time': return 'text';
     case 'number': return 'number';
     case 'select': case 'status': return 'select';
     case 'multi_select': return 'multi';

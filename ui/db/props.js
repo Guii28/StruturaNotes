@@ -6,7 +6,7 @@ import {
   fval, computeCell, setProp, savePage, savePageSoon, addOption, optOf, rowTitle, loadDb, peekDb, createRow, listDatabases,
   changeType, deleteColumn, duplicateColumn, pairRelation, unpairRelation, newColumn, addColumn, ROLLUP_FNS, previewFormula,
 } from './store.js';
-import { isLate } from './tasks.js';
+import { isLate, parseTime } from './tasks.js';
 import { FUNC_DOCS, toStr } from './formula.js';
 import { openRow } from './peek.js';
 
@@ -41,6 +41,7 @@ export function renderValue(db, row, col, opts = {}) {
   switch (col.type) {
     case 'title': return h('span.sdb-v-title', { text: v || (opts.placeholder === false ? '' : 'Sem título'), class: v ? '' : 'muted' });
     case 'text': return h('span.sdb-v-text', { text: v || '' });
+    case 'time': return h('span.sdb-v-text', { text: v || '' });
     case 'url': return v ? h('a.sdb-v-url', { href: /^[a-z]+:/i.test(v) ? v : 'https://' + v, target: '_blank', rel: 'noopener', text: v.replace(/^https?:\/\//, ''), on: { click: e => e.stopPropagation() } }) : h('span');
     case 'number': return h('span.sdb-v-num', { text: formatNumber(typeof v === 'number' ? v : parseNumber(v), col.format) });
     case 'select': case 'status': { const o = optOf(col, v); return o ? (col.type === 'status' ? statusTag(o) : tag(o.name, o.color)) : h('span'); }
@@ -95,7 +96,7 @@ export function editCell(db, row, col, anchor, opts = {}) {
   }
   switch (col.type) {
     case 'checkbox': setProp(db, row, col.id, row.props[col.id] ? undefined : true); return done();
-    case 'title': case 'text': case 'url': case 'number': return inlineInput(db, row, col, anchor, done, opts);
+    case 'title': case 'text': case 'url': case 'number': case 'time': return inlineInput(db, row, col, anchor, done, opts);
     case 'select': case 'status': case 'multi_select': return selectEditor(db, row, col, anchor, done);
     case 'date': return dateEditor(db, row, col, anchor, done);
     case 'relation': return relationEditor(db, row, col, anchor, done);
@@ -107,7 +108,7 @@ function inlineInput(db, row, col, anchor, done, opts) {
   const r = anchor.getBoundingClientRect();
   const multi = col.type === 'text';
   const cur = row.props[col.id];
-  const inp = h(multi ? 'textarea.sdb-inline-in' : 'input.sdb-inline-in', { spellcheck: col.type === 'url' || col.type === 'number' ? 'false' : 'true' });
+  const inp = h(multi ? 'textarea.sdb-inline-in' : 'input.sdb-inline-in', { spellcheck: col.type === 'url' || col.type === 'number' || col.type === 'time' ? 'false' : 'true', placeholder: col.type === 'time' ? '15:30' : null });
   inp.value = col.type === 'number' ? (cur == null ? '' : String(cur).replace('.', ',')) : (cur || '');
   if (col.type === 'number') inp.inputMode = 'decimal';
   Object.assign(inp.style, { left: r.left + 'px', top: r.top + 'px', width: Math.max(r.width, col.type === 'text' ? 260 : 140) + 'px', minHeight: r.height + 'px' });
@@ -120,7 +121,8 @@ function inlineInput(db, row, col, anchor, done, opts) {
     if (closed) return; closed = true;
     if (save) {
       let v = inp.value;
-      if (col.type === 'number') { v = parseNumber(v); if (v == null && inp.value.trim()) { toast('Número inválido'); inp.remove(); done(); opts.onCommit && opts.onCommit(false); return; } }
+      if (col.type === 'time') { const t = parseTime(v); if (!t && v.trim()) { toast('Hora inválida. Use 15:30'); inp.remove(); done(); opts.onCommit && opts.onCommit(false); return; } v = t || undefined; }
+      else if (col.type === 'number') { v = parseNumber(v); if (v == null && inp.value.trim()) { toast('Número inválido'); inp.remove(); done(); opts.onCommit && opts.onCommit(false); return; } }
       else v = v.trim() ? (col.type === 'text' ? v : v.trim()) : undefined;
       if (JSON.stringify(v ?? null) !== JSON.stringify(cur ?? null)) setProp(db, row, col.id, v ?? undefined);
     }

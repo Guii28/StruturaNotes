@@ -108,6 +108,7 @@ python scripts/sn.py new database "Obras" --icon "🧱" --parent Strutura --titl
 | `select`, `status` | nome da opção | `options`: lista de nomes ou `{"name","color"}`. Opção nova é criada sozinha |
 | `multi_select` | lista ou `"a, b"` | `options` |
 | `date` | `AAAA-MM-DD` ou `DD/MM/AAAA` | |
+| `time` | `15:30`, `15h`, `15h30` | hora do dia (agenda) |
 | `checkbox` | `true`, `"sim"`, `"x"` | |
 | `relation` | título(s) ou id(s) das linhas do outro banco | `target`: banco de destino. Mão dupla por padrão: cria a coluna espelho no outro banco (nome = título deste banco, ou `back_name`). `"twoWay": false` desliga |
 | `rollup` | (calculado) | `relation`: coluna de relação deste banco; `of`: coluna do outro banco; `fn`: `count`, `sum`, `avg`, `min`, `max`, `list`, `percent_checked`; `format` opcional |

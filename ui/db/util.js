@@ -129,6 +129,7 @@ export const TYPES = {
   multi_select: { label: 'Seleção múltipla', icon: 'list' },
   status: { label: 'Status', icon: 'check' },
   date: { label: 'Data', icon: 'calendar' },
+  time: { label: 'Hora', icon: 'clock' },
   checkbox: { label: 'Caixa de seleção', icon: 'check' },
   url: { label: 'URL', icon: 'link' },
   relation: { label: 'Relação', icon: 'arrow-up-right' },
@@ -137,7 +138,7 @@ export const TYPES = {
   created: { label: 'Criado em', icon: 'calendar' },
   updated: { label: 'Editado em', icon: 'calendar' },
 };
-export const TYPE_ORDER = ['text', 'number', 'select', 'multi_select', 'status', 'date', 'checkbox', 'url', 'relation', 'rollup', 'formula', 'created', 'updated'];
+export const TYPE_ORDER = ['text', 'number', 'select', 'multi_select', 'status', 'date', 'time', 'checkbox', 'url', 'relation', 'rollup', 'formula', 'created', 'updated'];
 export const READONLY = new Set(['rollup', 'formula', 'created', 'updated']);
 
 // ---------- números e datas (pt-BR) ----------
