@@ -731,6 +731,7 @@ async function flushAll() {
   await Promise.all([...queues.values()]);
   await api.idle();
 }
+window.__flush = () => flushAll();
 function guardClose() {
   if (!api.isNative) return;
   const win = window.__TAURI__.window.getCurrentWindow();
@@ -739,7 +740,10 @@ function guardClose() {
     // nunca prende a janela: depois de 2 s fecha de qualquer jeito
     try { await Promise.race([flushAll(), new Promise(r => setTimeout(r, 2000))]); }
     catch (err) { console.error(err); }
-    finally { await win.destroy(); }
+    finally {
+      // continua na bandeja para os lembretes (ou fecha, se a opção estiver desligada)
+      try { await window.__TAURI__.core.invoke('close_app'); } catch { await win.destroy(); }
+    }
   });
 }
 

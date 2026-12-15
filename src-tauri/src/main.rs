@@ -5,7 +5,10 @@ mod db;
 
 use db::{Db, Page, Row, Trash};
 use std::sync::Mutex;
-use tauri::{Manager, State};
+use tauri::menu::{Menu, MenuItem};
+use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::{AppHandle, Manager, State};
+use tauri_plugin_notification::NotificationExt;
 
 struct AppState(Mutex<Db>);
 
@@ -119,8 +122,32 @@ async fn install_update(app: tauri::AppHandle) -> R<()> {
     Ok(())
 }
 
+/// Traz a janela de volta (da bandeja, minimizada ou escondida).
+fn show_main(app: &AppHandle) {
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.unminimize();
+        let _ = w.show();
+        let _ = w.set_focus();
+    }
+}
+
+/// Fechar a janela: por padrão o app continua na bandeja só para os lembretes.
+/// Para fechar de vez: menu da bandeja > "Sair", ou a configuração "background" = "0".
+#[tauri::command]
+fn close_app(app: AppHandle, s: State<AppState>) {
+    let keep = s.0.lock().unwrap().get_setting("background").ok().flatten().as_deref() != Some("0");
+    if keep {
+        if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
+    } else {
+        app.exit(0);
+    }
+}
+
 fn main() {
     tauri::Builder::default()
+        // uma segunda abertura só traz a janela de volta (evita dois avisos e dois processos no mesmo arquivo)
+        .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
+        .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
@@ -147,6 +174,47 @@ fn main() {
                 }
                 std::thread::sleep(std::time::Duration::from_secs(3600));
             });
+            // lembretes: a cada 20 s vê se algum compromisso chegou na hora de avisar
+            let handle = app.handle().clone();
+            std::thread::spawn(move || loop {
+                std::thread::sleep(std::time::Duration::from_secs(20));
+                let due = {
+                    let state = handle.state::<AppState>();
+                    let db = state.0.lock().unwrap();
+                    db.due_reminders()
+                };
+                match due {
+                    Ok(list) => for r in list {
+                        if let Err(e) = handle.notification().builder().title(&r.title).body(&r.body).show() {
+                            eprintln!("aviso: {e}");
+                        }
+                    },
+                    Err(e) => eprintln!("lembretes: {e}"),
+                }
+            });
+            // bandeja do Windows (ao lado do relógio)
+            let open = MenuItem::with_id(app, "open", "Abrir StruturaNotes", true, None::<&str>)?;
+            let quit = MenuItem::with_id(app, "quit", "Sair de vez", true, None::<&str>)?;
+            let menu = Menu::with_items(app, &[&open, &quit])?;
+            TrayIconBuilder::new()
+                .icon(app.default_window_icon().unwrap().clone())
+                .tooltip("StruturaNotes")
+                .menu(&menu)
+                .show_menu_on_left_click(false)
+                .on_menu_event(|app, ev| match ev.id.as_ref() {
+                    "open" => show_main(app),
+                    "quit" => {
+                        // dá tempo de a tela gravar o que acabou de ser digitado
+                        if let Some(w) = app.get_webview_window("main") { let _ = w.eval("window.__flush && window.__flush()"); }
+                        let app = app.clone();
+                        std::thread::spawn(move || { std::thread::sleep(std::time::Duration::from_millis(600)); app.exit(0); });
+                    }
+                    _ => {}
+                })
+                .on_tray_icon_event(|tray, ev| {
+                    if let TrayIconEvent::Click { button: MouseButton::Left, button_state: MouseButtonState::Up, .. } = ev { show_main(tray.app_handle()); }
+                })
+                .build(app)?;
             Ok(())
         })
         .invoke_handler(tauri::generate_handler![
@@ -154,7 +222,7 @@ fn main() {
             list_rows, get_row, save_row, delete_row,
             list_trash, restore_trash, purge_trash,
             search, get_setting, set_setting, data_path, data_version,
-            app_version, check_update, install_update
+            app_version, check_update, install_update, close_app
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar StruturaNotes");

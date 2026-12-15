@@ -72,6 +72,14 @@ fn json_err(e: serde_json::Error) -> rusqlite::Error {
     rusqlite::Error::ToSqlConversionFailure(Box::new(e))
 }
 
+/// Um lembrete que deve aparecer agora.
+pub struct Reminder {
+    #[allow(dead_code)]
+    pub key: String,
+    pub title: String,
+    pub body: String,
+}
+
 pub struct Db {
     conn: Connection,
     pub path: String,
@@ -112,6 +120,7 @@ impl Db {
                 updated INTEGER NOT NULL);
              CREATE INDEX IF NOT EXISTS rows_db ON rows(db_id);
              CREATE TABLE IF NOT EXISTS settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);
+             CREATE TABLE IF NOT EXISTS reminders_sent(key TEXT PRIMARY KEY, at INTEGER NOT NULL);
              CREATE TABLE IF NOT EXISTS trash(
                 id TEXT PRIMARY KEY,
                 kind TEXT NOT NULL,
@@ -419,6 +428,53 @@ impl Db {
         Ok(())
     }
 
+    /// Lembretes que já devem tocar: bancos com Data (prazo), Hora e Avisar, e a linha não está feita.
+    /// Cada lembrete sai uma vez só (fica marcado em reminders_sent).
+    pub fn due_reminders(&self) -> rusqlite::Result<Vec<Reminder>> {
+        let mut out = Vec::new();
+        let dbs: Vec<(String, String, String)> = {
+            let mut st = self.conn.prepare("SELECT id, title, schema FROM pages WHERE kind='database'")?;
+            let v = st.query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))?.collect::<Result<_, _>>()?;
+            v
+        };
+        for (db_id, db_title, schema) in dbs {
+            let sc: serde_json::Value = match serde_json::from_str(&schema) { Ok(v) => v, Err(_) => continue };
+            let Some(cols) = sc["columns"].as_array() else { continue };
+            let id_of = |f: &dyn Fn(&serde_json::Value) -> bool| cols.iter().find(|c| f(c)).and_then(|c| c["id"].as_str().map(String::from));
+            let date = id_of(&|c| c["type"] == "date" && c["deadline"] == true);
+            let time = id_of(&|c| c["type"] == "time");
+            let avisar_col = cols.iter().find(|c| c["type"] == "select" && c["name"].as_str().map_or(false, |n| n.to_lowercase() == "avisar"));
+            let done = id_of(&|c| c["type"] == "checkbox");
+            let (Some(date), Some(time), Some(avisar_col)) = (date, time, avisar_col) else { continue };
+            let avisar = avisar_col["id"].as_str().unwrap_or("").to_string();
+            let mut st = self.conn.prepare("SELECT id, props FROM rows WHERE db_id=?1")?;
+            let rows: Vec<(String, String)> = st.query_map([&db_id], |r| Ok((r.get(0)?, r.get(1)?)))?.collect::<Result<_, _>>()?;
+            for (rid, props) in rows {
+                let p: serde_json::Value = match serde_json::from_str(&props) { Ok(v) => v, Err(_) => continue };
+                if let Some(d) = &done { if p[d.as_str()] == true { continue } }
+                let (Some(day), Some(hhmm), Some(opt)) = (p[date.as_str()].as_str(), p[time.as_str()].as_str(), p[avisar.as_str()].as_str()) else { continue };
+                if day.len() < 10 { continue }
+                let name = avisar_col["options"].as_array().and_then(|o| o.iter().find(|x| x["id"] == opt)).and_then(|x| x["name"].as_str()).unwrap_or("").to_lowercase();
+                let (minutes, when) = if name.contains("1 dia") { (1440, "Amanhã") } else if name.contains("1 hora") { (60, "Em 1 hora") }
+                    else if name.contains("30") { (30, "Em 30 min") } else if name.contains("10") { (10, "Em 10 min") }
+                    else if name.contains("hor") { (0, "Agora") } else { continue };
+                let (event, now): (i64, i64) = self.conn.query_row(
+                    "SELECT CAST(strftime('%s', ?1, 'utc') AS INTEGER), CAST(strftime('%s','now') AS INTEGER)",
+                    [format!("{} {}:00", &day[..10], hhmm)], |r| Ok((r.get(0)?, r.get(1)?)))?;
+                let fire = event - minutes * 60;
+                // toca a partir da hora do aviso e até 2 h depois do compromisso (depois disso já não adianta)
+                if now < fire || now > event + 2 * 3600 { continue }
+                let key = format!("{rid}:{day}:{hhmm}:{minutes}");
+                let fresh = self.conn.execute("INSERT OR IGNORE INTO reminders_sent(key, at) VALUES(?1, ?2)", params![key, now])?;
+                if fresh == 0 { continue }
+                let title = p["title"].as_str().filter(|t| !t.trim().is_empty()).unwrap_or("Sem título").to_string();
+                out.push(Reminder { key, title, body: format!("{when} · às {hhmm} · {db_title}") });
+            }
+        }
+        self.conn.execute("DELETE FROM reminders_sent WHERE at < CAST(strftime('%s','now') AS INTEGER) - 7*86400", [])?;
+        Ok(out)
+    }
+
     /// Muda quando OUTRO processo grava no arquivo (ex.: uma IA usando a skill).
     pub fn data_version(&self) -> rusqlite::Result<i64> {
         self.conn.query_row("PRAGMA data_version", [], |r| r.get(0))
@@ -435,6 +491,37 @@ mod tests {
     }
     fn row(id: &str, db: &str) -> Row {
         Row { id: id.into(), db_id: db.into(), props: r#"{"title":"L"}"#.into(), content: "[]".into(), sort: 0.0, created: 0, updated: 0 }
+    }
+
+    #[test]
+    fn lembretes_tocam_uma_vez() {
+        let dir = std::env::temp_dir().join(format!("sn-test-rem-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let db = Db::open(&dir.join("t.db")).unwrap();
+        let mut ag = page("ag", None, "database");
+        ag.schema = r#"{"columns":[{"id":"title","type":"title"},{"id":"d","type":"date","deadline":true},{"id":"h","type":"time"},
+            {"id":"f","type":"checkbox"},{"id":"a","name":"Avisar","type":"select","options":[{"id":"o0","name":"No horário"},{"id":"o1","name":"10 min antes"}]}]}"#.into();
+        db.save_page(ag).unwrap();
+        let at = |mins: i64| -> (String, String) {
+            db.conn.query_row(&format!("SELECT strftime('%Y-%m-%d','now','localtime','{mins:+} minutes'), strftime('%H:%M','now','localtime','{mins:+} minutes')"), [], |r| Ok((r.get(0)?, r.get(1)?))).unwrap()
+        };
+        let mk = |id: &str, mins: i64, opt: &str, feito: bool| {
+            let (d, h) = at(mins);
+            let mut r = row(id, "ag");
+            r.props = format!(r#"{{"title":"T {id}","d":"{d}","h":"{h}","a":"{opt}","f":{feito}}}"#);
+            db.save_row(r).unwrap();
+        };
+        mk("em5", 5, "o1", false);       // avisar 10 min antes, faltam 5: já deve tocar
+        mk("em60", 60, "o1", false);     // faltam 60: ainda não
+        mk("feito", 5, "o1", true);      // já feito: nunca
+        mk("agora", 0, "o0", false);     // no horário: toca
+        mk("velho", -300, "o0", false);  // 5 h atrás: já perdeu a graça
+        let first = db.due_reminders().unwrap();
+        let mut names: Vec<_> = first.iter().map(|r| r.title.clone()).collect();
+        names.sort();
+        assert_eq!(names, vec!["T agora", "T em5"]);
+        assert!(first.iter().any(|r| r.body.starts_with("Em 10 min")));
+        assert!(db.due_reminders().unwrap().is_empty(), "não repete");
     }
 
     #[test]
