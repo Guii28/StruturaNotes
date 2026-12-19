@@ -1,6 +1,6 @@
 [package]
 name = "strutura-notes"
-version = "0.1.10"
+version = "0.1.11"
 description = "StruturaNotes - notas, tabelas e kanban locais"
 edition = "2021"
 
