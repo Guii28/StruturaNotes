@@ -55,17 +55,24 @@ const mem = {
   set_setting({ key, value }) { const d = LS.load(); d.settings[key] = value; LS.save(d); },
   data_path() { return 'localStorage (modo navegador)'; },
 };
+// imagens do canvas no navegador: data URLs sob chaves próprias (fora do sn-db), com cache em memória
+const assetCache = new Map();
+const readAsset = id => {
+  if (!assetCache.has(id)) { let v = null; try { v = JSON.parse(localStorage.getItem('sn-asset:' + id)); } catch { /* */ } assetCache.set(id, v); }
+  return assetCache.get(id);
+};
+const toDataUrl = b => new Promise((ok, no) => { const r = new FileReader(); r.onload = () => ok(r.result); r.onerror = no; r.readAsDataURL(b); });
 const writes = new Set();   // gravações em andamento (para esperar antes de fechar)
-const call = async (cmd, args = {}) => {
+const call = async (cmd, args = {}, opts) => {
   if (!invoke) return mem[cmd](args);
-  const p = invoke(cmd, args);
+  const p = invoke(cmd, args, opts);
   if (/^(save|delete|set)_/.test(cmd)) { writes.add(p); p.catch(() => {}).finally(() => writes.delete(p)); }
   return p;
 };
 
 // ---- conversão: o Rust guarda content/schema/props como texto JSON ----
 const parse = (s, d) => { try { return s ? JSON.parse(s) : d; } catch { return d; } };
-const inPage = p => p && ({ ...p, content: parse(p.content, p.kind === 'dashboard' ? { widgets: [] } : []), schema: parse(p.schema, {}) });
+const inPage = p => p && ({ ...p, content: parse(p.content, p.kind === 'dashboard' ? { widgets: [] } : p.kind === 'canvas' ? { nodes: [], edges: [] } : []), schema: parse(p.schema, {}) });
 const outPage = p => ({ ...p, content: JSON.stringify(p.content ?? []), schema: JSON.stringify(p.schema ?? {}) });
 const inRow = r => r && ({ ...r, props: parse(r.props, {}), content: parse(r.content, []) });
 const outRow = r => ({ ...r, props: JSON.stringify(r.props ?? {}), content: JSON.stringify(r.content ?? []) });
@@ -101,6 +108,23 @@ export const api = {
   async listTrash() { return call('list_trash'); },
   async restoreTrash(id) { return (await call('restore_trash', { id })).map(inRow); },
   async purgeTrash(id = null) { return call('purge_trash', { id }); },
+
+  /** Grava a imagem do canvas: cheia + miniatura (opcional) em binário bruto, sem base64. */
+  async saveAsset({ id, mime, thumbMime = '', w, h, full, thumb = null }) {
+    if (!invoke) {
+      const v = { full: await toDataUrl(full), thumb: thumb ? await toDataUrl(thumb) : '' };
+      localStorage.setItem('sn-asset:' + id, JSON.stringify(v)); assetCache.set(id, v); return;
+    }
+    const f = new Uint8Array(await full.arrayBuffer());
+    const t = thumb ? new Uint8Array(await thumb.arrayBuffer()) : new Uint8Array(0);
+    const body = new Uint8Array(f.length + t.length); body.set(f); body.set(t, f.length);
+    return call('save_asset', body, { headers: { 'x-id': id, 'x-mime': mime, 'x-thumb-mime': thumb ? thumbMime : '', 'x-w': String(w), 'x-h': String(h), 'x-full-len': String(f.length) } });
+  },
+  /** URL da imagem (síncrona). Nativo: protocolo sn-asset (http://sn-asset.localhost/<id> no Windows). */
+  assetUrl(id, thumb = false) {
+    if (invoke) return T.core.convertFileSrc(id, 'sn-asset') + (thumb ? '?t=1' : '');
+    const v = readAsset(id); return v ? ((thumb && v.thumb) || v.full) : '';
+  },
 
   async search(q) { return call('search', { q }); },
   async getSetting(key) { return call('get_setting', { key }); },

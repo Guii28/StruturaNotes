@@ -35,6 +35,7 @@ Toda saída é JSON em UTF-8 (menos `export`). Erros saem no stderr como `{"ok":
 | `doc` | Página de texto (blocos: títulos, listas, tarefas, destaques, bancos embutidos) |
 | `database` | Planilha/banco de dados: colunas tipadas, linhas e visões (tabela, kanban, lista, galeria) |
 | `dashboard` | Painel com widgets: KPI, barras, rosca, progresso, lista |
+| `canvas` | Quadro infinito com imagens, cartões e setas ligando tudo |
 
 Qualquer página pode ficar dentro de uma pasta ou de outra página (`--parent`).
 
@@ -66,6 +67,7 @@ Em `rows`:
 python scripts/sn.py new folder "Clientes 2027" --icon "📁"
 python scripts/sn.py new doc "Ata 10/12" --icon "📝" --parent "Clientes 2027" --markdown @ata.md
 python scripts/sn.py new dashboard "Visão geral" --icon "📊" --parent "Clientes 2027"
+python scripts/sn.py new canvas "Mapa do projeto" --parent "Clientes 2027"
 ```
 `--markdown` aceita o texto direto, `@arquivo` ou `-` (lê da entrada padrão).
 

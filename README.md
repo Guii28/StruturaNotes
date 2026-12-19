@@ -63,6 +63,9 @@ Números (KPI), barras, rosca, progresso e listas, que se atualizam sozinhos qua
 ### ✍️ Editor rico
 **Negrito**, *itálico*, sublinhado, riscado, cores e realce, títulos, listas, tarefas, citações, destaques, código, toggles, emojis 😀 e planilhas embutidas no meio do texto.
 
+### 🧩 Canvas
+Um quadro infinito para juntar imagens, cartões de texto, páginas do app e setas. As imagens são otimizadas automaticamente ao entrar (a original não é guardada no app).
+
 ---
 
 ## Atalhos

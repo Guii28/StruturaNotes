@@ -174,7 +174,7 @@ export function createEditor(container, blocks, onChange, opts = {}) {
     scope.querySelectorAll('a[data-page]').forEach(a => {
       const p = pages.get(a.getAttribute('data-page'));
       a.setAttribute('contenteditable', 'false'); a.classList.add('pg-link');
-      if (p) { a.textContent = p.title || 'Sem título'; a.dataset.icon = p.icon || (p.kind === 'database' ? '▦' : p.kind === 'dashboard' ? '◫' : '📄'); a.classList.remove('gone'); }
+      if (p) { a.textContent = p.title || 'Sem título'; a.dataset.icon = p.icon || (p.kind === 'database' ? '▦' : p.kind === 'dashboard' ? '◫' : p.kind === 'canvas' ? '◰' : '📄'); a.classList.remove('gone'); }
       else if (pages.size) a.classList.add('gone');
     });
   }

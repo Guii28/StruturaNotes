@@ -14,7 +14,7 @@ if hasattr(sys.stdout, "reconfigure"):
     sys.stderr.reconfigure(encoding="utf-8")
 
 APP_ID = "com.strutura.notes"
-KINDS = ("doc", "database", "dashboard", "folder")
+KINDS = ("doc", "database", "dashboard", "folder", "canvas")
 COLORS = ["gray", "blue", "green", "orange", "purple", "pink", "yellow", "red", "brown"]
 COL_TYPES = ("title", "text", "number", "select", "multi_select", "status", "date", "time", "checkbox",
              "url", "relation", "rollup", "formula", "created", "updated")
@@ -85,7 +85,7 @@ class Store:
 
     def _page(self, r):
         p = dict(r)
-        default = {"widgets": []} if p["kind"] == "dashboard" else []
+        default = {"widgets": []} if p["kind"] == "dashboard" else {"nodes": [], "edges": []} if p["kind"] == "canvas" else []
         p["content"] = _loads(p["content"], default)
         p["schema"] = _loads(p["schema"], {})
         p["favorite"] = bool(p["favorite"])
@@ -663,6 +663,16 @@ def cmd_show(s, a):
             base["schema"] = p["schema"]
     elif p["kind"] == "dashboard":
         base["widgets"] = p["content"].get("widgets", [])
+    elif p["kind"] == "canvas":
+        nodes, edges = p["content"].get("nodes", []), p["content"].get("edges", [])
+        name = {n["id"]: (n.get("text") or n.get("asset") or n.get("page") or n["id"]) for n in nodes}
+        base["cartoes"] = [{"id": n["id"], "tipo": n.get("type"), "x": n.get("x"), "y": n.get("y"),
+                            **{k: n[k] for k in ("text", "asset", "page") if n.get(k)}} for n in nodes]
+        base["ligacoes"] = [{"id": e["id"], "de": name.get(e.get("fromNode"), e.get("fromNode")),
+                             "para": name.get(e.get("toNode"), e.get("toNode")), **({"rotulo": e["label"]} if e.get("label") else {})}
+                            for e in edges]
+        if a.raw:
+            base["canvas"] = p["content"]
     else:
         base["dentro"] = [{"id": x["id"], "tipo": x["kind"], "titulo": x["title"]} for x in s.pages() if x["parent_id"] == p["id"]]
     out(base)
@@ -807,6 +817,8 @@ def cmd_new(s, a):
         p["schema"]["activeView"] = p["schema"]["views"][0]["id"]
     elif kind == "dashboard":
         p["content"] = {"widgets": []}
+    elif kind == "canvas":
+        p["content"] = {"nodes": [], "edges": []}
     s.save_page(p)
     s.commit()
     out({"ok": True, "id": p["id"], "tipo": kind, "titulo": p["title"]})
@@ -995,8 +1007,10 @@ def cmd_export(s, a):
             print("| " + " | ".join(cols) + " |\n|" + "---|" * len(cols))
             for r in rows:
                 print("| " + " | ".join(cell(r.get(c)).replace("|", "/") for c in cols) + " |")
+    elif p["kind"] == "canvas":
+        print(json.dumps(p["content"], ensure_ascii=False, indent=2))
     else:
-        fail("Exportar funciona para páginas (doc) e bancos.")
+        fail("Exportar funciona para páginas (doc), bancos e canvas.")
 
 
 def cmd_backup(s, a):

@@ -128,7 +128,16 @@ impl Db {
                 icon TEXT NOT NULL DEFAULT '',
                 info TEXT NOT NULL DEFAULT '',
                 data TEXT NOT NULL,
-                deleted INTEGER NOT NULL);",
+                deleted INTEGER NOT NULL);
+             CREATE TABLE IF NOT EXISTS assets(
+                id TEXT PRIMARY KEY,
+                mime TEXT NOT NULL,
+                thumb_mime TEXT NOT NULL DEFAULT '',
+                w INTEGER NOT NULL,
+                h INTEGER NOT NULL,
+                created INTEGER NOT NULL,
+                thumb BLOB,
+                data BLOB NOT NULL);",
         )?;
         Ok(Self { conn, path: file.to_string_lossy().into_owned() })
     }
@@ -299,6 +308,41 @@ impl Db {
         self.conn
             .execute("DELETE FROM trash WHERE deleted < ?1", [now() - TRASH_DAYS * 86_400_000])?;
         Ok(())
+    }
+
+    /// Grava (ou troca) uma imagem do canvas. Miniatura vazia vira NULL.
+    #[allow(clippy::too_many_arguments)]
+    pub fn put_asset(&self, id: &str, mime: &str, thumb_mime: &str, w: i64, h: i64, data: &[u8], thumb: &[u8]) -> rusqlite::Result<()> {
+        let thumb = if thumb.is_empty() { None } else { Some(thumb) };
+        self.conn.execute(
+            "INSERT OR REPLACE INTO assets(id,mime,thumb_mime,w,h,created,thumb,data) VALUES(?1,?2,?3,?4,?5,?6,?7,?8)",
+            rusqlite::params![id, mime, thumb_mime, w, h, now(), thumb, data],
+        )?;
+        Ok(())
+    }
+
+    /// (mime, bytes) da imagem; `thumb` sem miniatura devolve a cheia. Lê só a coluna necessária.
+    pub fn get_asset(&self, id: &str, thumb: bool) -> Option<(String, Vec<u8>)> {
+        if thumb {
+            let t = self.conn
+                .query_row("SELECT thumb_mime, thumb FROM assets WHERE id=?1", [id], |r| Ok((r.get::<_, String>(0)?, r.get::<_, Option<Vec<u8>>>(1)?)))
+                .ok();
+            if let Some((m, Some(b))) = t { return Some((m, b)); }
+        }
+        self.conn
+            .query_row("SELECT mime, data FROM assets WHERE id=?1", [id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .ok()
+    }
+
+    /// Apaga imagens com mais de 24 h que nenhuma página, linha ou lixeira cita.
+    pub fn sweep_assets(&self) -> rusqlite::Result<usize> {
+        self.conn.execute(
+            "DELETE FROM assets WHERE created < ?1
+               AND NOT EXISTS (SELECT 1 FROM pages WHERE instr(content, assets.id) > 0)
+               AND NOT EXISTS (SELECT 1 FROM rows WHERE instr(content, assets.id) > 0)
+               AND NOT EXISTS (SELECT 1 FROM trash WHERE instr(data, assets.id) > 0)",
+            [now() - 86_400_000],
+        )
     }
 
     /// Uma cópia por dia em `dir` (auto-AAAA-MM-DD.db), guardando as últimas.
@@ -571,6 +615,49 @@ mod tests {
         assert!(names.contains(&"struturanotes-manual.db".to_string()));
         let newest = names.iter().filter(|n| n.starts_with("auto-")).max().unwrap();
         assert_eq!(Db::open(&b.join(newest)).unwrap().list_rows("banco").unwrap().len(), 1);
+        drop(db);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn imagens_do_canvas() {
+        let dir = std::env::temp_dir().join(format!("sn-test-asset-{}", now()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let f = dir.join("t.db");
+        // banco antigo, sem a tabela, abre normalmente
+        {
+            let c = Connection::open(&f).unwrap();
+            c.execute_batch("CREATE TABLE settings(key TEXT PRIMARY KEY, value TEXT NOT NULL);").unwrap();
+        }
+        let db = Db::open(&f).unwrap();
+        db.put_asset("a1", "image/webp", "image/webp", 10, 5, b"cheia", b"mini").unwrap();
+        db.put_asset("sem-mini", "image/png", "", 1, 1, b"png", b"").unwrap();
+        assert_eq!(db.get_asset("a1", false), Some(("image/webp".into(), b"cheia".to_vec())));
+        assert_eq!(db.get_asset("a1", true), Some(("image/webp".into(), b"mini".to_vec())));
+        assert_eq!(db.get_asset("sem-mini", true), Some(("image/png".into(), b"png".to_vec())));
+        assert!(db.get_asset("nada", false).is_none());
+
+        // sweep: antigos citados ficam; antigos órfãos saem; recentes ficam
+        let old = now() - 2 * 86_400_000;
+        for id in ["em-pagina", "na-lixeira", "orfao-antigo", "orfao-recente", "em-linha"] {
+            db.put_asset(id, "image/png", "", 1, 1, b"x", b"").unwrap();
+            if id != "orfao-recente" { db.conn.execute("UPDATE assets SET created=?1 WHERE id=?2", rusqlite::params![old, id]).unwrap(); }
+        }
+        let mut p = page("cv", None, "canvas");
+        p.content = r#"{"nodes":[{"id":"n","type":"image","asset":"em-pagina"}],"edges":[]}"#.into();
+        db.save_page(p).unwrap();
+        db.save_page(page("bd", None, "database")).unwrap();
+        let mut r = row("r1", "bd");
+        r.content = r#"[{"asset":"em-linha"}]"#.into();
+        db.save_row(r).unwrap();
+        let mut p2 = page("cv2", None, "canvas");
+        p2.content = r#"{"nodes":[{"asset":"na-lixeira"}]}"#.into();
+        db.save_page(p2).unwrap();
+        db.delete_page("cv2").unwrap();
+        assert_eq!(db.sweep_assets().unwrap(), 1);
+        for (id, vivo) in [("em-pagina", true), ("na-lixeira", true), ("em-linha", true), ("orfao-recente", true), ("orfao-antigo", false)] {
+            assert_eq!(db.get_asset(id, false).is_some(), vivo, "{id}");
+        }
         drop(db);
         let _ = std::fs::remove_dir_all(&dir);
     }

@@ -84,6 +84,12 @@ const P = {
   home: '<path d="M4 11l8-7 8 7M6 9.5V20h12V9.5"/>',
   clock: '<circle cx="12" cy="12" r="8.5"/><path d="M12 7.5V12l3 2"/>',
   folder: '<path d="M3.5 7a2 2 0 0 1 2-2H10l2 2.5h6.5a2 2 0 0 1 2 2V17a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2z"/>',
+  canvas: '<rect x="3.5" y="4" width="7.5" height="6" rx="2"/><rect x="13" y="14" width="7.5" height="6" rx="2"/><path d="M7.25 10v2a4 4 0 0 0 4 4H13M11.5 14.5L13 16l-1.5 1.5"/>',
+  image: '<rect x="3.5" y="4.5" width="17" height="15" rx="2.5"/><circle cx="8.5" cy="9.5" r="1.5"/><path d="M3.5 16l4.5-4.5 3.5 3.5 2.5-2.5 6.5 6.5"/>',
+  undo: '<path d="M9 14L4 9l5-5"/><path d="M4 9h10.5a5.5 5.5 0 0 1 0 11H11"/>',
+  redo: '<path d="M15 14l5-5-5-5"/><path d="M20 9H9.5a5.5 5.5 0 0 0 0 11H13"/>',
+  fit: '<path d="M4 9V6a2 2 0 0 1 2-2h3M15 4h3a2 2 0 0 1 2 2v3M20 15v3a2 2 0 0 1-2 2h-3M9 20H6a2 2 0 0 1-2-2v-3"/>',
+  minus: '<path d="M5 12h14"/>',
 };
 
 export function icon(name, size = 16) {
@@ -522,5 +528,5 @@ export function startDrag(down, { ghost, onMove, onEnd, onCancel, threshold = 4 
 // ícone de página: emoji ou ícone padrão por tipo
 export function pageIcon(p, size = 18) {
   if (p && p.icon) return el('span', { class: 'pg-emoji', style: { fontSize: Math.round(size * 0.88) + 'px', width: size + 'px', height: size + 'px' } }, p.icon);
-  return icon(p && p.kind === 'database' ? 'table' : p && p.kind === 'dashboard' ? 'dashboard' : p && p.kind === 'folder' ? 'folder' : 'doc', size);
+  return icon(p && p.kind === 'database' ? 'table' : p && p.kind === 'dashboard' ? 'dashboard' : p && p.kind === 'folder' ? 'folder' : p && p.kind === 'canvas' ? 'canvas' : 'doc', size);
 }

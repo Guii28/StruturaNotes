@@ -16,6 +16,7 @@ Meta: **super leve, limpo, estilo Apple** (macOS Notes / Reminders / Freeform): 
 | `ui/app.js` | Sonnet | inicialização, roteamento, sidebar, tema, busca (Ctrl+K), página doc |
 | `ui/editor.js` | Sonnet | editor de blocos rico |
 | `ui/ui.js` | Sonnet | utilitários de UI compartilhados (ver abaixo); escrito PRIMEIRO |
+| `ui/canvas/*` | a definir | quadro infinito (`canvas`): `canvas.js` (quadro), `optimizer.js` (otimizador de imagens), `styles.css` (estilos) |
 | `ui/db/*.js`, `ui/db/db.css` | Opus (agente) | bancos: tabela, kanban, propriedades, relações, fórmulas, rollups, dashboard |
 | `src-tauri/icons/*`, `README.md`, `scripts/*` | Haiku | ícones, instalador, docs |
 
@@ -29,13 +30,16 @@ api.listPages() / getPage(id) / savePage(p) / deletePage(id)   // deletePage mov
 api.listRows(dbId) / getRow(id) / saveRow(r) / deleteRow(id)
 api.search(q) -> [{type:'page',id,title,icon,kind} | {type:'row',id,db_id,props(string JSON),db_title,db_icon}]
 api.getSetting(k) / setSetting(k, v)
+api.saveAsset({id,mime,thumbMime,w,h,full,thumb}) -> salva a imagem (bytes em `full` e `thumb`) na tabela `assets`
+api.assetUrl(id, thumb) -> URL para exibir o asset (thumb=true para a miniatura)
 eventos: 'page:saved'(page) 'page:deleted'(id) 'row:saved'(row) 'row:deleted'(id), e 'navigate'({pageId,rowId?})
 ```
 
-Página: `{id, parent_id, title, icon (emoji ou ''), kind: 'doc'|'database'|'dashboard', content, schema, sort, favorite, created, updated}`.
+Página: `{id, parent_id, title, icon (emoji ou ''), kind: 'doc'|'database'|'dashboard'|'canvas', content, schema, sort, favorite, created, updated}`.
 - `doc`: `content` = array de blocos (formato do editor, abaixo). `schema` = `{}` (pode guardar `{cover:'#cor'}`).
 - `database`: `schema` = `{ columns:[Column], views:[View], activeView:id }`; `content` = blocos de descrição (opcional).
 - `dashboard`: `content` = `{ widgets:[Widget] }`.
+- `canvas`: `content` = `{ nodes:[{id,type:'text'|'image'|'page',x,y,width,height,color?,text?,asset?,page?}], edges:[{id,fromNode,fromSide,toNode,toSide,color?,label?}] }`. Lados (`fromSide`/`toSide`): `top right bottom left`. `color`: nomes `--c-*`. `asset` = id na tabela `assets`; `page` = id de página (nó `page`). **Os bytes das imagens ficam na tabela `assets`, nunca no `content`.**
 
 Linha: `{id, db_id, props:{[colId]: valor}, content:[blocos], sort}`. A linha abre como página (título = coluna `title`, corpo = editor).
 
@@ -78,6 +82,7 @@ confirmDialog(msg) -> Promise<bool>
 import { mountDatabase, mountDashboard, openRow } from './db/database.js';
 // página kind 'database': mountDatabase(containerEl, page) -> { destroy() }
 // página kind 'dashboard': mountDashboard(containerEl, page) -> { destroy() }
+// página kind 'canvas': mountCanvas(containerEl, page, opts) -> { flush(), destroy() }   (implementado em ui/canvas/*)
 // bloco do editor tipo 'database_view' (banco "linkado" dentro de um doc): mountDatabase(el, dbPage, { inline:true, viewId })
 ```
 `openRow(rowId)` abre a linha num painel lateral (peek) que desliza da direita, com propriedades em cima e `createEditor` embaixo.

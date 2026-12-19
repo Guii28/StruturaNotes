@@ -21,6 +21,12 @@ async function getDb() {
   return dbMod;
 }
 
+/** O canvas só é baixado quando a pessoa abre um: quem não usa não paga nada. */
+async function getCanvas() {
+  if (!$('#cvCss')) await new Promise(ok => document.head.append(el('link', { id: 'cvCss', rel: 'stylesheet', href: 'canvas/canvas.css', on: { load: ok, error: ok } })));
+  return import('./canvas/canvas.js');
+}
+
 // ---------------------------------------------------------------- dados
 function indexPages(list) { S.pages = list; S.byId = new Map(list.map(p => [p.id, p])); }
 async function loadPages() { indexPages(await api.listPages()); }
@@ -97,6 +103,7 @@ function buildSidebar() {
       el('button', { class: 'sb-act', on: { click: () => createPage('folder') } }, icon('folder', 17), 'Nova pasta'),
       el('button', { class: 'sb-act', on: { click: () => createPage('database') } }, icon('table', 17), 'Novo banco de dados'),
       el('button', { class: 'sb-act', on: { click: () => createPage('dashboard') } }, icon('dashboard', 17), 'Novo dashboard'),
+      el('button', { class: 'sb-act', on: { click: () => createPage('canvas') } }, icon('canvas', 17), 'Novo canvas'),
       el('button', { class: 'sb-act', on: { click: () => createPage('agenda') } }, icon('calendar', 17), 'Nova agenda'),
       el('button', { class: 'sb-act', on: { click: openTrash } }, icon('trash', 17), 'Lixeira'),
       el('div', { class: 'sb-foot-row' }, el('span', {}, 'Tema'),
@@ -197,7 +204,7 @@ async function movePage(id, targetId, zone) {
   await patchPage(id, pg => { pg.parent_id = parent; pg.sort = sort; });
 }
 
-const NEW_KINDS = [['doc', 'Página', 'doc-new'], ['database', 'Banco de dados (planilha)', 'table'], ['dashboard', 'Dashboard', 'dashboard'], ['folder', 'Pasta', 'folder']];
+const NEW_KINDS = [['doc', 'Página', 'doc-new'], ['database', 'Banco de dados (planilha)', 'table'], ['dashboard', 'Dashboard', 'dashboard'], ['canvas', 'Canvas', 'canvas'], ['folder', 'Pasta', 'folder']];
 function newInMenu(p, anchor) {
   menu(anchor, NEW_KINDS.map(([k, l, ic]) => ({ label: l, icon: ic, onClick: () => createPage(k, p.id) })), { placement: 'bottom-start' });
 }
@@ -227,7 +234,7 @@ function rowMenu(p, anchor, row) {
     { label: 'Renomear', icon: 'edit', onClick: () => setTimeout(() => startRename(p, row), 0) },
     { label: 'Trocar ícone', icon: 'smile', onClick: () => setTimeout(() => emojiPicker(at, em => setPageIcon(p.id, em)), 0) },
     { label: p.favorite ? 'Remover dos favoritos' : 'Favoritar', icon: 'star', onClick: () => toggleFav(p.id) },
-    ...(isFolder ? NEW_KINDS.map(([k, l, ic]) => ({ label: 'Nova ' + (k === 'doc' ? 'página' : k === 'folder' ? 'pasta' : k === 'database' ? 'planilha' : 'dashboard') + ' aqui', icon: ic, onClick: () => createPage(k, p.id) }))
+    ...(isFolder ? NEW_KINDS.map(([k, l, ic]) => ({ label: { doc: 'Nova página', folder: 'Nova pasta', database: 'Nova planilha', dashboard: 'Novo dashboard', canvas: 'Novo canvas' }[k] + ' aqui', icon: ic, onClick: () => createPage(k, p.id) }))
       : [{ label: 'Nova subpágina', icon: 'doc-new', onClick: () => createPage('doc', p.id) }]),
     { label: 'Mover para…', icon: 'folder', onClick: () => setTimeout(() => moveMenu(p, at), 0) },
     { label: 'Duplicar', icon: 'copy', onClick: () => duplicatePage(p.id) },
@@ -364,6 +371,7 @@ async function createPage(kind, parentId = null) {
   const fields = { kind, parent_id: parentId };
   if (kind === 'database') Object.assign(fields, { title: '', schema: { columns: [{ id: 'title', name: 'Nome', type: 'title' }], views: [{ id: api.uid(), name: 'Tabela', type: 'table' }] } });
   else if (kind === 'dashboard') Object.assign(fields, { title: '', content: { widgets: [] } });
+  else if (kind === 'canvas') Object.assign(fields, { title: '', content: { nodes: [], edges: [] } });
   else if (kind === 'agenda') Object.assign(fields, { kind: 'database', title: 'Agenda', icon: '📅', schema: agendaSchema(api.uid) });
   else if (kind === 'folder') fields.title = 'Nova pasta';
   else fields.title = '';
@@ -473,12 +481,12 @@ function renderTopbar(p) {
 // ---------------------------------------------------------------- página
 async function buildPage(p, opts) {
   const wide = p.kind !== 'doc';
-  const root = el('div', { class: 'doc' + (wide ? ' wide' : '') });
+  const root = el('div', { class: p.kind === 'canvas' ? 'cv-page' : 'doc' + (wide ? ' wide' : '') });
   const iconHost = el('div', { class: 'doc-icon-host' });
   const title = el('div', { class: 'doc-title', contenteditable: 'plaintext-only', spellcheck: 'true', 'data-ph': 'Sem título', role: 'textbox', 'aria-label': 'Título da página' });
   title.textContent = p.title;
   const head = el('div', { class: 'doc-head' }, iconHost, title);
-  const body = el('div', { class: wide ? 'db-host' : 'ed-host' });
+  const body = el('div', { class: p.kind === 'canvas' ? 'cv-host' : wide ? 'db-host' : 'ed-host' });
   // bancos e dashboards desenham o próprio título/emoji editáveis
   if (p.kind === 'database' || p.kind === 'dashboard') root.append(body); else root.append(head, body);
   view.append(root);
@@ -509,7 +517,7 @@ async function buildPage(p, opts) {
       grid.replaceChildren(...ch.map(c => el('button', { class: 'fold-card', on: { click: () => navigate(c.id) } },
         el('span', { class: 'fold-ic' }, pageIcon(c, 28)),
         el('span', { class: 'fold-t' }, c.title || (c.kind === 'folder' ? 'Nova pasta' : 'Sem título')),
-        el('span', { class: 'fold-k' }, { doc: 'Página', database: 'Planilha', dashboard: 'Dashboard', folder: 'Pasta' }[c.kind] || ''))));
+        el('span', { class: 'fold-k' }, { doc: 'Página', database: 'Planilha', dashboard: 'Dashboard', canvas: 'Canvas', folder: 'Pasta' }[c.kind] || ''))));
       if (!ch.length) grid.append(el('div', { class: 'fold-empty' }, 'Pasta vazia. Crie algo aqui ou arraste páginas para ela na barra lateral.'));
     };
     paint();
@@ -518,6 +526,11 @@ async function buildPage(p, opts) {
     body.append(el('div', { class: 'fold-new' }, ...NEW_KINDS.map(([k, l, ic]) => el('button', { class: 'btn', on: { click: () => createPage(k, p.id) } }, icon(ic, 15), l))), grid);
     const prevDestroy = () => { off(); offD(); };
     handle = { destroy: prevDestroy };
+  } else if (p.kind === 'canvas') {
+    try {
+      const m = await getCanvas();
+      handle = m.mountCanvas(body, p, { patch: fn => patchPage(p.id, fn), navigate: id => navigate(id), pages: () => S.pages, page: id => S.byId.get(id) });
+    } catch (e) { console.error(e); body.append(el('div', { class: 'notice' }, 'Não foi possível abrir este canvas: ' + e.message)); }
   } else if (p.kind === 'doc') {
     const onChange = blocks => { patchPage(p.id, pg => { pg.content = blocks; }); };
     ed = createEditor(body, p.content, onChange, { pageId: p.id });
@@ -537,7 +550,7 @@ async function buildPage(p, opts) {
     };
     setTimeout(focusIt, 80);
   }
-  return { flush() { saveTitle.flush(); ed && ed.flush && ed.flush(); }, destroy() { dead = true; saveTitle.flush(); ed && ed.destroy(); handle && handle.destroy && handle.destroy(); view.onscroll = null; } };
+  return { flush() { saveTitle.flush(); ed && ed.flush && ed.flush(); handle && handle.flush && handle.flush(); }, destroy() { dead = true; saveTitle.flush(); ed && ed.destroy(); handle && handle.destroy && handle.destroy(); view.onscroll = null; } };
 }
 
 // ---------------------------------------------------------------- paleta de comandos / busca
@@ -556,6 +569,7 @@ function openPalette() {
     { label: 'Nova página', ic: 'doc-new', run: () => createPage('doc') },
     { label: 'Novo banco de dados', ic: 'table', run: () => createPage('database') },
     { label: 'Novo dashboard', ic: 'dashboard', run: () => createPage('dashboard') },
+    { label: 'Novo canvas', ic: 'canvas', run: () => createPage('canvas') },
     { label: 'Nova agenda', ic: 'calendar', run: () => createPage('agenda') },
     { label: 'Abrir a nota de hoje', ic: 'calendar', run: openToday },
     { label: 'Alternar tema claro/escuro', ic: 'moon', run: toggleTheme },
@@ -705,7 +719,7 @@ function watchExternal() {
   let last = null, pending = false;
   const busy = () => { const a = document.activeElement; return a && view.contains(a) && (a.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)); };
   const reload = async () => {
-    if (busy() || document.querySelector('.ui-layer .pop:not(.out), .ui-layer .modal-back:not(.out), .ed-tb.show, .ed-sg, .sdb-pop, .sdb-peek')) { pending = true; return; }
+    if (busy() || document.querySelector('.ui-layer .pop:not(.out), .ui-layer .modal-back:not(.out), .ed-tb.show, .ed-sg, .sdb-pop, .sdb-peek, .cv-busy')) { pending = true; return; }
     pending = false;
     const y = view.scrollTop;
     const m = await getDb(); if (m && m.dropCache) m.dropCache();
@@ -720,6 +734,9 @@ function watchExternal() {
     last = v;
   }, 2000);
 }
+
+// arquivo solto fora do canvas: sem isto a janela abriria o arquivo no lugar do app
+for (const t of ['dragover', 'drop']) window.addEventListener(t, e => { if (!e.defaultPrevented && e.dataTransfer && [...e.dataTransfer.types].includes('Files')) { e.preventDefault(); e.dataTransfer.dropEffect = 'none'; } });
 
 // ---------------------------------------------------------------- fechar sem perder nada
 // grava já tudo o que ainda está esperando o "parou de digitar"

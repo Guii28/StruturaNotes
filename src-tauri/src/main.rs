@@ -122,6 +122,36 @@ async fn install_update(app: tauri::AppHandle) -> R<()> {
     Ok(())
 }
 
+/// Recebe a imagem do canvas em binário bruto: bytes da cheia + bytes da miniatura.
+/// Headers: x-id, x-mime, x-thumb-mime, x-w, x-h, x-full-len.
+#[tauri::command]
+fn save_asset(s: State<AppState>, request: tauri::ipc::Request<'_>) -> R<()> {
+    use tauri::ipc::InvokeBody;
+    let body: Vec<u8> = match request.body() {
+        InvokeBody::Raw(b) => b.clone(),
+        // fallback postMessage do Tauri: vem como array de números
+        InvokeBody::Json(v) => serde_json::from_value(v.clone()).map_err(|e| format!("corpo inválido: {e}"))?,
+    };
+    let h = request.headers();
+    let get = |k: &str| h.get(k).and_then(|v| v.to_str().ok()).unwrap_or("").to_string();
+    let id = get("x-id");
+    if !valid_id(&id) { return Err("id inválido".into()); }
+    let (mime, thumb_mime) = (get("x-mime"), get("x-thumb-mime"));
+    let ok = |m: &str| matches!(m, "image/webp" | "image/png" | "image/jpeg");
+    if !ok(&mime) || !(thumb_mime.is_empty() || ok(&thumb_mime)) { return Err("tipo de imagem não aceito".into()); }
+    let num = |k: &str| get(k).parse::<i64>().map_err(|_| format!("{k} inválido"));
+    let (w, hh, full) = (num("x-w")?, num("x-h")?, num("x-full-len")?);
+    if body.len() > 40 * 1024 * 1024 { return Err("imagem grande demais (máx. 40 MB)".into()); }
+    if full < 0 || full as usize > body.len() { return Err("x-full-len maior que o corpo".into()); }
+    let (data, thumb) = body.split_at(full as usize);
+    s.0.lock().unwrap().put_asset(&id, &mime, &thumb_mime, w, hh, data, thumb).map_err(|e| e.to_string())
+}
+
+/// Ids de imagem: só letras, números e hífen.
+fn valid_id(id: &str) -> bool {
+    !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+}
+
 /// Traz a janela de volta (da bandeja, minimizada ou escondida).
 fn show_main(app: &AppHandle) {
     if let Some(w) = app.get_webview_window("main") {
@@ -149,6 +179,31 @@ fn main() {
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| show_main(app)))
         .plugin(tauri_plugin_notification::init())
         .plugin(tauri_plugin_updater::Builder::new().build())
+        // sn-asset://<id> (cheia) e ?t=1 (miniatura): lê o banco fora da thread principal
+        .register_asynchronous_uri_scheme_protocol("sn-asset", |ctx, req, responder| {
+            let handle = ctx.app_handle().clone();
+            let uri = req.uri().clone();
+            std::thread::spawn(move || {
+                let id = uri.path().trim_start_matches('/');
+                let thumb = uri.query().is_some_and(|q| q.split('&').any(|p| p == "t=1"));
+                let found = if valid_id(id) {
+                    let state = handle.state::<AppState>();
+                    let r = state.0.lock().unwrap().get_asset(id, thumb);
+                    r
+                } else { None };
+                let res = match found {
+                    Some((mime, bytes)) => tauri::http::Response::builder()
+                        .header("Content-Type", mime)
+                        .header("Cache-Control", "public, max-age=31536000, immutable")
+                        .header("X-Content-Type-Options", "nosniff")
+                        // a própria interface lê os bytes com fetch (outra origem: sn-asset.localhost)
+                        .header("Access-Control-Allow-Origin", "*")
+                        .body(bytes),
+                    None => tauri::http::Response::builder().status(404).body(Vec::new()),
+                };
+                responder.respond(res.unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
+            });
+        })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;
             std::fs::create_dir_all(&dir)?;
@@ -158,7 +213,9 @@ fn main() {
             // backup diário (ao abrir e enquanto o app fica aberto) e limpeza da lixeira
             let handle = app.handle().clone();
             let backups = dir.join("backups");
-            std::thread::spawn(move || loop {
+            std::thread::spawn(move || {
+                let mut swept = false;
+                loop {
                 {
                     let state = handle.state::<AppState>();
                     let db = state.0.lock().unwrap();
@@ -168,11 +225,19 @@ fn main() {
                             if let Err(e) = db.expire_trash() {
                                 eprintln!("lixeira: {e}");
                             }
+                            // imagens órfãs: só uma vez por abertura, e só com backup feito (o desfazer do canvas ainda usa a imagem)
+                            if !swept {
+                                swept = true;
+                                if let Err(e) = db.sweep_assets() {
+                                    eprintln!("imagens: {e}");
+                                }
+                            }
                         }
                         Err(e) => eprintln!("backup: {e}"),
                     }
                 }
                 std::thread::sleep(std::time::Duration::from_secs(3600));
+                }
             });
             // lembretes: a cada 20 s vê se algum compromisso chegou na hora de avisar
             let handle = app.handle().clone();
@@ -222,7 +287,7 @@ fn main() {
             list_rows, get_row, save_row, delete_row,
             list_trash, restore_trash, purge_trash,
             search, get_setting, set_setting, data_path, data_version,
-            app_version, check_update, install_update, close_app
+            save_asset, app_version, check_update, install_update, close_app
         ])
         .run(tauri::generate_context!())
         .expect("erro ao iniciar StruturaNotes");
