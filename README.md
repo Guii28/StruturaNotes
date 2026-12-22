@@ -129,7 +129,7 @@ powershell -ExecutionPolicy Bypass -File scripts\build-installer.ps1
 
 ### Publicar uma versão nova (atualização automática)
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\publicar-versao.ps1 -Versao 0.2.0 -Notas "O que mudou"
+powershell -ExecutionPolicy Bypass -File scripts\publicar-versao.ps1 -Versao 0.2.0 -NotasArquivo notas.md
 ```
 O script troca a versão, compila, assina, cria a release no GitHub e envia o `latest.json`. Os apps instalados veem a versão nova sozinhos. A chave de assinatura fica só no PC de quem publica (`%USERPROFILE%\.tauri\struturanotes.key`) e **nunca** vai para o repositório.
 

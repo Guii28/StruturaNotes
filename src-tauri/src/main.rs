@@ -4,6 +4,7 @@
 mod db;
 
 use db::{Db, Page, Row, Trash};
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::Mutex;
 use tauri::menu::{Menu, MenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -152,8 +153,42 @@ fn valid_id(id: &str) -> bool {
     !id.is_empty() && id.len() <= 64 && id.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
 }
 
+/// Janela fora da vista (bandeja ou minimizada): o WebView2 solta caches e devolve a RAM; ao voltar, normal.
+/// O pedido só funciona depois que a tela foi desmontada, por isso espera 3 s (e desiste se a pessoa voltar antes).
+fn memory_level(app: &AppHandle, low: bool) {
+    static LOW: AtomicBool = AtomicBool::new(false);
+    static TURN: AtomicU32 = AtomicU32::new(0);
+    if LOW.swap(low, Ordering::SeqCst) == low { return; }
+    let turn = TURN.fetch_add(1, Ordering::SeqCst) + 1;
+    if !low { apply_memory_level(app, false); return; }
+    let app = app.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(std::time::Duration::from_secs(3));
+        let main = app.clone();
+        // confere na thread da janela: ali não dá para a volta passar na frente
+        let _ = app.run_on_main_thread(move || {
+            if TURN.load(Ordering::SeqCst) == turn { apply_memory_level(&main, true); }
+        });
+    });
+}
+
+/// Em versões antigas do WebView2 não faz nada.
+fn apply_memory_level(app: &AppHandle, low: bool) {
+    #[cfg(windows)]
+    if let Some(w) = app.get_webview_window("main") {
+        let _ = w.with_webview(move |v| unsafe {
+            use webview2_com::Microsoft::Web::WebView2::Win32::*;
+            use windows_core::Interface;
+            if let Ok(wv) = v.controller().CoreWebView2().and_then(|c| c.cast::<ICoreWebView2_19>()) {
+                let _ = wv.SetMemoryUsageTargetLevel(if low { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW } else { COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL });
+            }
+        });
+    }
+}
+
 /// Traz a janela de volta (da bandeja, minimizada ou escondida).
 fn show_main(app: &AppHandle) {
+    memory_level(app, false);
     if let Some(w) = app.get_webview_window("main") {
         let _ = w.unminimize();
         let _ = w.show();
@@ -168,6 +203,7 @@ fn close_app(app: AppHandle, s: State<AppState>) {
     let keep = s.0.lock().unwrap().get_setting("background").ok().flatten().as_deref() != Some("0");
     if keep {
         if let Some(w) = app.get_webview_window("main") { let _ = w.hide(); }
+        memory_level(&app, true);
     } else {
         app.exit(0);
     }
@@ -203,6 +239,12 @@ fn main() {
                 };
                 responder.respond(res.unwrap_or_else(|_| tauri::http::Response::new(Vec::new())));
             });
+        })
+        .on_window_event(|w, ev| {
+            // minimizar e restaurar chegam como mudança de tamanho
+            if let tauri::WindowEvent::Resized(_) = ev {
+                if w.is_visible().unwrap_or(true) { memory_level(w.app_handle(), w.is_minimized().unwrap_or(false)); }
+            }
         })
         .setup(|app| {
             let dir = app.path().app_data_dir()?;

@@ -55,8 +55,9 @@ const HI = [800, 1200, 1600, 2400, 3600, 8000];
 
 // Foto cheia pintada do jeito comum fica num cache interno do navegador que só cresce (medido: +130 MB a cada 12 fotos).
 // Passando por uma textura nossa, a memória volta assim que a foto fecha. Um só contexto serve para todas.
-let gpu = null;
+let gpu = null, gpuIdle;
 function toGpu(bmp) {
+  clearTimeout(gpuIdle); gpuIdle = setTimeout(closeGpu, 1500);   // parou de abrir fotos: devolve os buffers
   try {
     if (!gpu || gpu.gl.isContextLost()) {
       const c = new OffscreenCanvas(1, 1), gl = c.getContext('webgl', { antialias: false, depth: false, stencil: false });
@@ -85,7 +86,7 @@ function toGpu(bmp) {
     return out;
   } catch (e) { console.warn('foto sem textura própria:', e); return bmp; }
 }
-function closeGpu() { if (gpu) { gpu.gl.getExtension('WEBGL_lose_context')?.loseContext(); gpu = null; } }
+function closeGpu() { clearTimeout(gpuIdle); if (gpu) { gpu.gl.getExtension('WEBGL_lose_context')?.loseContext(); gpu = null; } }
 
 // ---------------------------------------------------------------- canvas
 /** opts: patch(fn(page)) grava; navigate(id); pages() lista de páginas; page(id). */

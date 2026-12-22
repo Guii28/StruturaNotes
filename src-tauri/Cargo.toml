@@ -16,6 +16,11 @@ tauri-plugin-updater = "2"
 tauri-plugin-notification = "2"
 tauri-plugin-single-instance = "2"
 
+# já vêm com o Tauri: usados direto só para pedir ao WebView2 que devolva memória
+[target.'cfg(windows)'.dependencies]
+webview2-com = "0.39"
+windows-core = "0.62"
+
 [profile.release]
 opt-level = "s"
 lto = true
